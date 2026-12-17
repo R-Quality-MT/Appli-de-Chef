@@ -1,0 +1,53 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function self(uid) {return request.auth != null && request.auth.uid == uid;}
+  function active(uid) {return self(uid) && get(/databases/$(database)/documents/owners/$(uid)).data.active == true;}
+  match /owners/{uid} {
+   allow get: if self(uid);
+  }
+  function ident(v){return v is string && v.matches('^[a-zA-Z0-9-]{1,64}$');}
+  function str(v,n){return v is string && v.size()<=n;}
+  function integer(v,n){return v is int && v>=n && v<=9999;}
+  function number(v){return v is string && v.matches('^[0-9]{1,9}([,.][0-9]{1,6})?$');}
+  function aisle(a){return a in ['Fruits et légumes','Boucherie','Poissonnerie','Crèmerie et œufs','Boulangerie','Épicerie','Surgelés','Boissons','Autres'];}
+  function unit(u){return u in ['mg','g','kg','ml','cl','l','pièce','sachet','boîte','botte','gousse','tranche','cuillère à café','cuillère à soupe','pincée'];}
+  function fields(d,keys){return d.keys().hasOnly(['kind','id','schema','created','modified','rev','name','archived'].concat(keys));}
+  function price(p){return p==null || (p is map && p.keys().hasOnly(['qty','amount','unit']) && number(p.qty) && p.qty.matches('.*[1-9].*') && number(p.amount) && unit(p.unit));}
+  function ingredient(d){return fields(d,['aisle','price']) && aisle(d.aisle) && price(d.price);}
+  function recipe(d){return fields(d,['servings','category','profiles','prep','cook','parts','steps','notes']) && integer(d.servings,1)
+   && d.category in ['Apéritif','Entrée','Plat','Accompagnement','Fromage','Dessert','Boisson','Autre']
+   && d.profiles is list && d.profiles.size()>=1 && d.profiles.size()<=2 && d.profiles.hasOnly(['Viande','Poisson','Végé','Non précisé'])
+   && (d.profiles.size()==1 || d.profiles.hasAll(['Viande','Poisson']))
+   && (d.prep==null || integer(d.prep,0)) && (d.cook==null || integer(d.cook,0))
+   && d.parts is list && d.parts.size()>=1 && d.parts.size()<=60 && d.parts[0] is map && d.parts[0].keys().hasOnly(['ingredient','qty','unit']) && ident(d.parts[0].ingredient)
+   && ((unit(d.parts[0].unit) && number(d.parts[0].qty) && d.parts[0].qty.matches('.*[1-9].*')) || (d.parts[0].unit=='selon goût' && d.parts[0].qty==''))
+   && d.steps is list && d.steps.size()<=40 && str(d.notes,3000);}
+  function menu(d){return fields(d,['guests','budget','dishes','description','date']) && integer(d.guests,1) && (d.budget==''||number(d.budget)) && str(d.description,500) && str(d.date,10)
+   && d.dishes is list && d.dishes.size()<=40 && (d.dishes.size()==0 || (d.dishes[0] is map && d.dishes[0].keys().hasOnly(['recipe','portions']) && ident(d.dishes[0].recipe) && (d.dishes[0].portions==null || integer(d.dishes[0].portions,1))));}
+  function shopping(d){return fields(d,['menuId','fingerprint']) && (d.menuId==null || ident(d.menuId)) && d.fingerprint.matches('^[a-f0-9]{16}$');}
+  function fraction(q){return str(q,300) && q.matches('^(0|[1-9][0-9]*)(/[1-9][0-9]*)?$');}
+  function source(s){
+   return s is map && s.keys().hasOnly(['name','qty','cost','recipe']) && str(s.name,120) && ident(s.recipe) && fraction(s.qty) && (s.cost==null || fraction(s.cost));
+  }
+  function item(d){return fields(d,['listId','key','checked','verify','manual','text','unit','qty','sources','aisle']) && !('archived' in d)
+    && ident(d.listId) && d.key.matches('^[a-zA-Z0-9-]{1,72}$') && d.checked is bool && d.verify is bool && d.manual is bool
+    && aisle(d.aisle) && str(d.text,80) && (unit(d.unit)||d.unit=='selon goût')
+    && fraction(d.qty)
+    && d.sources is list && d.sources.size()<=60 && (d.manual ? d.sources.size()==0 && d.qty=='0' : d.sources.size()>0 && source(d.sources[0]) && d.text=='' && (d.qty=='0')==(d.unit=='selon goût'));}
+  function valid(d,id){
+   return d.schema==1 && d.rev is int && d.rev>0 && (id=='state' ?
+   d.keys().hasOnly(['schema','rev','count']) && integer(d.count,0) && d.count<=420 :
+   ident(id) && d.id==id && d.created is int && d.created>0 && d.modified is int && d.modified>0 && str(d.name,120) && d.name.size()>0 &&
+   (d.kind=='item' ? item(d) : d.archived is bool && (
+   (d.kind=='ingredient' && ingredient(d)) || (d.kind=='recipe' && recipe(d)) || (d.kind=='menu' && menu(d)) || (d.kind=='list' && shopping(d)))));
+  }
+  match /users/{uid}/records/{id} {
+   allow read, delete: if active(uid);
+   allow create: if active(uid) && valid(request.resource.data,id);
+   allow update: if active(uid) && valid(request.resource.data,id)
+    && (id=='state' || resource.data.kind!='item' || resource.data.manual ||
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['checked']));
+  }
+ }
+}

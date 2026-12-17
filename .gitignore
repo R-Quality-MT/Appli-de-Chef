@@ -1,0 +1,40 @@
+# Dépendances et compilations
+node_modules/
+dist/
+dist-demo/
+dist-emulator/
+*.tsbuildinfo
+
+# Configuration locale et clés privées
+.env*
+!.env.example
+*.local
+.firebase/
+.firebaserc
+*service*account*
+*firebase-adminsdk*
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Sauvegardes et données personnelles
+toque-toque-*.json
+exports/
+backups/
+*.zip
+
+# Journaux et rapports de tests
+*.log
+coverage/
+test-results/
+test-results-sync/
+playwright-report/
+blob-report/
+
+# Fichiers de l’éditeur et du système
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini

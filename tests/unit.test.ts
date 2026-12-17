@@ -1,0 +1,180 @@
+import { expect, test } from 'vitest'
+import F from 'fraction.js'
+import { examples } from '../src/demo/examples'
+import {
+  all,
+  canonical,
+  group,
+  parseBackup,
+  serialize,
+  restored,
+  remove,
+  validate,
+  norm,
+  taste,
+  base,
+  positive,
+  whole,
+  type Item,
+  type Unit,
+} from '../src/domain/model'
+import {
+  generate,
+  estimate,
+  meals,
+  money,
+  initialFilter,
+  filterRecipes,
+  amount,
+  quantity,
+  adjust,
+  measure,
+  snapshot,
+} from '../src/domain/math'
+import { changes } from '../src/storage/store'
+test('réveillon, coûts et arrondi au centime', () => {
+  const b = examples(),
+    m = b.menus[0],
+    dishes = meals(m, b)
+  expect(dishes.map((d) => d.cost.text())).toEqual(['9,20 €', '4,50 €'])
+  const c = estimate(dishes.flatMap((d) => d.parts))
+  expect([c.text(), c.text(4), money(new F(15).sub(c.total))]).toEqual(['13,70 €', '3,43 €', '1,30 €'])
+  const s = generate(m, b, 'new')
+  expect(s.book.items.map(quantity)).toEqual(['600 g', '250 g', '300 ml'])
+  expect(s.book.items[1].sources.map((s) => s.qty)).toEqual(['100', '150'])
+  expect(validate(s.book)).toEqual(s.book)
+  expect(generate(m, s.book, 'new').list.id).toBe(s.list.id)
+})
+test('actualisation sans mutation, portions personnalisées et coches', () => {
+  const b = examples(),
+    m = b.menus[0]
+  const { list, book } = generate(m, b, 'new')
+  const manual: Item = {
+    ...base(),
+    kind: 'item',
+    name: 'Pain',
+    listId: list.id,
+    key: 'pain',
+    manual: true,
+    qty: '0',
+    text: 'une miche',
+    unit: 'pièce',
+    sources: [],
+    aisle: 'Autres',
+    checked: true,
+    verify: false,
+  }
+  book.items.forEach((i) => (i.checked = true))
+  book.items.push(manual)
+  m.guests = 6
+  const before = canonical(book),
+    p = snapshot(m, book, list)
+  expect(canonical(book)).toBe(before)
+  expect(p.changed.length).toBe(2)
+  expect(p.items.map(quantity)).toEqual(['900 g', '300 g', '300 ml', 'une miche'])
+  expect(p.items.map((i) => i.checked)).toEqual([false, false, true, true])
+  expect(p.items[1].verify).toBe(true)
+  expect(meals(m, b).map((d) => d.portions)).toEqual([6, 6])
+  expect(estimate(meals(m, b).flatMap((d) => d.parts)).text()).toBe('18,30 €')
+  const result = generate(m, book, 'refresh')
+  expect(validate(result.book).lists.map((l) => l.archived)).toEqual([true, false])
+  expect(generate(m, result.book, 'refresh').book).toBe(result.book)
+  expect(result.book.items.filter((i) => i.listId === list.id).every((i) => i.checked)).toBe(true)
+  expect(remove(result.book, m).lists.every((l) => l.menuId === null)).toBe(true)
+})
+test('prix seul et baisse préservent les coches, note sans incidence', () => {
+  const b = examples(),
+    m = b.menus[0],
+    { book, list } = generate(m, b, 'new')
+  book.items.forEach((i) => (i.checked = true))
+  b.recipes[0].notes = 'Mémo'
+  expect(snapshot(m, book, list).list.fingerprint).toBe(list.fingerprint)
+  b.ingredients[0].price!.amount = '13'
+  expect(snapshot(m, book, list).list.fingerprint).not.toBe(list.fingerprint)
+  m.guests = 2
+  expect(snapshot(m, book, list).items.every((i) => i.checked)).toBe(true)
+})
+test('familles, unités incompatibles, selon goût et cumul de pièces', () => {
+  const b = examples(),
+    m = b.menus[0],
+    r = b.recipes[0]
+  r.servings = 4
+  m.dishes = m.dishes.slice(0, 1)
+  function part(qty: string, unit: Unit) {
+    return { qty, unit, ingredient: b.ingredients[0].id }
+  }
+  r.parts = [
+    part('500', 'g'),
+    part('1', 'kg'),
+    part('25', 'cl'),
+    part('250', 'ml'),
+    part('', 'selon goût'),
+    part('', taste),
+    part('0,3', 'pièce'),
+    part('0.8', 'pièce'),
+    part('1', 'cuillère à café'),
+  ]
+  const a = snapshot(m, b).items
+  expect(a.map(quantity)).toEqual(['1,5 kg', '500 ml', 'selon goût', '1,1 pièce', '1 cuillère à café'])
+  expect(new F(a[3].qty).ceil().toFraction()).toBe('2')
+  expect(a[2].sources).toHaveLength(1)
+  expect(a[1].sources[0].cost).toBeNull()
+  expect(estimate(adjust(r, 4, b.ingredients)).partial).toBe(true)
+  expect(amount(measure('0,01', 'mg').qty, 'g')).toBe('< 0,001 g')
+})
+test('zéro explicite, absent, fractions, arrondis et filtres', () => {
+  const b = examples(),
+    r = b.recipes[3]
+  const c = estimate(adjust(r, 4, b.ingredients))
+  expect(c.partial).toBe(true)
+  expect(c.text()).toBe('0,75 €')
+  b.ingredients[5].price = { amount: '0', qty: '1', unit: 'pièce' }
+  expect(estimate(adjust(r, 4, b.ingredients)).partial).toBe(false)
+  b.ingredients[5].price = null
+  expect(money(new F('1.005'))).toBe('1,01 €')
+  expect(money(new F('1/3').mul(3))).toBe('1,00 €')
+  expect(estimate([{ cost: null }]).text()).toBe('Non renseigné')
+  expect(norm(' CrÈme   Épaisse ')).toBe('creme epaisse')
+  const f = initialFilter()
+  f.search = 'NOISETTES'
+  f.max = '4,6'
+  f.profiles = ['Viande', 'Poisson']
+  f.category = 'Plat'
+  expect(filterRecipes(b.recipes, b.ingredients, f).found.map((x) => x.r.name)).toEqual([
+    'Ballotine aux noisettes',
+  ])
+  expect(filterRecipes(b.recipes, b.ingredients, { ...initialFilter(), max: '5' }).excluded).toBe(1)
+})
+test('entrées et doublons invalides', () => {
+  for (const v of ['0', '-1', '1/2', '1.2.3', '', null, 'Infinity', '1e9'])
+    expect(positive.safeParse(v).success).toBe(false)
+  for (const v of [0, 1.1, -1, Infinity, NaN]) expect(whole.safeParse(v).success).toBe(false)
+  const b = examples()
+  b.ingredients[0].name = ' creme '
+  expect(() => validate(b)).toThrow()
+  b.ingredients[0].name = 'Autre'
+  b.recipes[0].profiles = ['Végé', 'Viande']
+  expect(() => validate(b)).toThrow()
+})
+test('sauvegarde, identifiants isolés et rejet avant remplacement', () => {
+  const b = examples(),
+    { book } = generate(b.menus[0], b, 'new')
+  book.items[1].checked = true
+  const text = serialize(book)
+  expect(parseBackup(text)).toEqual(book)
+  const next = restored(parseBackup(text))
+  expect(validate(next).items[1].checked).toBe(true)
+  expect(next.items[1].id).not.toBe(book.items[1].id)
+  expect(generate(next.menus[0], next, 'refresh').book).toBe(next)
+  for (const bad of [
+    text.slice(0, 500),
+    text.replace('"version":1', '"version":2'),
+    text.replace('"data":', '"owners":[], "data":'),
+    text.replace('"qty":"300"', '"qty":"-1"'),
+    text.replace('"id":"', '"id":"../'),
+  ])
+    expect(() => parseBackup(bad)).toThrow()
+  const invalid = group(all(book).slice(1))
+  expect(() => changes({ book, revision: 1 }, invalid, true)).toThrow()
+  expect(JSON.parse(serialize(book)).data).toEqual(book)
+})
