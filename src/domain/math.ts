@@ -4,6 +4,7 @@ import {
   units,
   taste,
   norm,
+  whole,
   decimal,
   byName,
   recent,
@@ -145,12 +146,27 @@ export function meals(menu: Menu, b: Book) {
     return { r, parts, portions, cost: estimate(parts) }
   })
 }
-export function snapshot(m: Menu, b: Book, old?: List) {
-  const dishes = meals(m, b)
+export function fromRecipe(recipe: Recipe, portions: number) {
+  if (!whole.safeParse(portions).success) throw Error('Nombre de portions invalide.')
+  return { kind: 'recipe' as const, id: recipe.id, name: recipe.name, recipe, portions }
+}
+type Source = Menu | ReturnType<typeof fromRecipe>
+export function activeFor(b: Book, m: Source) {
+  return b.lists.find(
+    (l) => !l.archived && (m.kind === 'menu' ? l.menuId === m.id : l.recipeSource?.id === m.id),
+  )
+}
+export function snapshot(m: Source, b: Book, old?: List) {
+  const dishes =
+    m.kind === 'menu'
+      ? meals(m, b)
+      : [{ r: m.recipe, parts: adjust(m.recipe, m.portions, b.ingredients), portions: m.portions }]
   const list: List = {
     ...base(),
     name: m.name,
-    menuId: m.id,
+    ...(m.kind === 'menu'
+      ? { menuId: m.id }
+      : { menuId: null, recipeSource: { id: m.id, portions: m.portions } }),
     kind: 'list',
     archived: false,
     fingerprint: fingerprint([
@@ -228,9 +244,9 @@ export function snapshot(m: Menu, b: Book, old?: List) {
   ]
   return { items, list, added, changed, removed }
 }
-export function generate(m: Menu, b: Book, mode: 'new' | 'refresh' | 'restart') {
-  if (!m.dishes.length) throw Error('Ajoutez une recette au menu.')
-  const active = b.lists.find((l) => l.menuId === m.id && !l.archived)
+export function generate(m: Source, b: Book, mode: 'new' | 'refresh' | 'restart') {
+  if (m.kind === 'menu' && !m.dishes.length) throw Error('Ajoutez une recette au menu.')
+  const active = activeFor(b, m)
   if (active && mode === 'new') return { book: b, list: active }
   const s = snapshot(m, b, mode === 'refresh' ? active : undefined)
   if (active && mode === 'refresh' && active.fingerprint === s.list.fingerprint)

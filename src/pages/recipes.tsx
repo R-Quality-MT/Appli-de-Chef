@@ -1,3 +1,4 @@
+import { RecipeList } from './shopping'
 import { Sections } from '../components/Sections'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -720,7 +721,10 @@ export function RecipeDetail({ id }: { id?: string }) {
   return (
     <>
       <Title title={r.name} back={['/recettes', 'Recettes']} />
-      <Tags r={r} />
+      <div className="between">
+        <Tags r={r} />
+        <RecipeList recipe={r} portions={n} />
+      </div>
       <p>
         Base de {r.servings} pers. {r.prep !== null && ' · Préparation ' + r.prep + ' min'}
         {r.cook !== null && ' · Cuisson ' + r.cook + ' min'}

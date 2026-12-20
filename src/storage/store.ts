@@ -28,7 +28,12 @@ export function changes(current: Data, next: Book, replace: boolean) {
       writes.some((w) => w.id === i.id) ||
       deletes.includes(i.id),
   )
-  return { writes, deletes, guard, state: { rev: current.revision + 1, count: after.length, schema: 1 } }
+  return {
+    writes,
+    deletes,
+    guard,
+    state: { rev: current.revision + 1, count: after.length, schema: 1, writer: 11 },
+  }
 }
 export async function demoStore(): Promise<Store> {
   const db = await openDB('toque-toque-demo', 1, {

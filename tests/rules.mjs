@@ -101,3 +101,34 @@ test('une coche calculée ne réécrit pas la quantité', async () => {
   await assertFails(updateDoc(ref, { qty: '2' }))
   await assertFails(updateDoc(ref, { listId: 'new' }))
 })
+test('compatibilité des sources et verrou de version sur une transaction V1', async () => {
+  const { writeBatch } = await import('firebase/firestore')
+  const ref = doc(owner, 'users/chef/records/list')
+  const legacy = {
+    schema: 1,
+    kind: 'list',
+    name: 'Dîner',
+    id: 'list',
+    created: 1,
+    modified: 1,
+    rev: 1,
+    archived: false,
+    menuId: null,
+    fingerprint: '0123456789abcdef',
+  }
+  await assertSucceeds(setDoc(ref, legacy))
+  const current = { ...legacy, recipeSource: { id: 'r', portions: 5 } }
+  await assertSucceeds(setDoc(ref, current))
+  await assertFails(setDoc(ref, { ...current, menuId: 'm' }))
+  for (const value of [0, 1.3, 10000, '5'])
+    await assertFails(setDoc(ref, { ...current, recipeSource: { id: 'r', portions: value } }))
+  const state = doc(owner, 'users/chef/records/state')
+  await assertSucceeds(setDoc(state, { schema: 1, count: 1, rev: 1 }))
+  await assertSucceeds(setDoc(state, { schema: 1, count: 1, rev: 2, writer: 11 }))
+  const batch = writeBatch(owner)
+  batch.set(ref, legacy)
+  batch.set(state, { schema: 1, count: 1, rev: 3 })
+  await assertFails(batch.commit())
+  assert.equal((await getDoc(ref)).data().recipeSource.portions, 5)
+  await assertFails(deleteDoc(state))
+})

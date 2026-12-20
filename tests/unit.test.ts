@@ -168,7 +168,7 @@ test('sauvegarde, identifiants isolés et rejet avant remplacement', () => {
   expect(generate(next.menus[0], next, 'refresh').book).toBe(next)
   for (const bad of [
     text.slice(0, 500),
-    text.replace('"version":1', '"version":2'),
+    text.replace('"version":2', '"version":3'),
     text.replace('"data":', '"owners":[], "data":'),
     text.replace('"qty":"300"', '"qty":"-1"'),
     text.replace('"id":"', '"id":"../'),
@@ -177,4 +177,40 @@ test('sauvegarde, identifiants isolés et rejet avant remplacement', () => {
   const invalid = group(all(book).slice(1))
   expect(() => changes({ book, revision: 1 }, invalid, true)).toThrow()
   expect(JSON.parse(serialize(book)).data).toEqual(book)
+})
+test('lecture V1, liste de recette indépendante du menu homonyme et détachement', async () => {
+  const { fromRecipe, activeFor } = await import('../src/domain/math')
+  const b = examples(),
+    m = b.menus[0],
+    r = b.recipes[0]
+  m.name = r.name
+  const old = generate(m, b, 'new')
+  old.book.items[0].checked = true
+  const archived = generate(m, old.book, 'restart')
+  const v1 = JSON.stringify({
+    format: 'toque-toque',
+    version: 1,
+    date: new Date().toISOString(),
+    data: archived.book,
+  })
+  const original = parseBackup(v1)
+  const five = fromRecipe(r, 5)
+  const { book, list } = generate(five, original, 'new')
+  expect(list.recipeSource).toEqual({ id: r.id, portions: 5 })
+  expect(book.menus).toEqual(b.menus)
+  expect(book.items.find((x) => x.listId === list.id && x.name === 'Volaille')?.qty).toBe('750')
+  expect(activeFor(book, m)?.id).toBe(archived.list.id)
+  expect(generate(five, book, 'new').list.id).toBe(list.id)
+  expect(r.servings).toBe(2)
+  book.items.forEach((i) => (i.checked = true))
+  const update = generate(fromRecipe(r, 6), book, 'refresh')
+  expect(
+    update.book.items.filter((i) => i.listId === update.list.id).every((i) => !i.checked && i.verify),
+  ).toBe(true)
+  expect(update.book.items.filter((i) => i.listId === list.id).every((i) => i.checked)).toBe(true)
+  expect(parseBackup(serialize(update.book))).toEqual(update.book)
+  const detached = remove(remove(update.book, m), r)
+  expect(validate(detached).lists.every((l) => !l.menuId && !l.recipeSource?.id)).toBe(true)
+  expect(detached.items[0].checked).toBe(true)
+  expect(detached.ingredients.some((i) => i.price === null)).toBe(true)
 })

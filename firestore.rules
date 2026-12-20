@@ -25,7 +25,13 @@ service cloud.firestore {
    && d.steps is list && d.steps.size()<=40 && str(d.notes,3000);}
   function menu(d){return fields(d,['guests','budget','dishes','description','date']) && integer(d.guests,1) && (d.budget==''||number(d.budget)) && str(d.description,500) && str(d.date,10)
    && d.dishes is list && d.dishes.size()<=40 && (d.dishes.size()==0 || (d.dishes[0] is map && d.dishes[0].keys().hasOnly(['recipe','portions']) && ident(d.dishes[0].recipe) && (d.dishes[0].portions==null || integer(d.dishes[0].portions,1))));}
-  function shopping(d){return fields(d,['menuId','fingerprint']) && (d.menuId==null || ident(d.menuId)) && d.fingerprint.matches('^[a-f0-9]{16}$');}
+  function shopping(d){
+   return fields(d,['menuId','recipeSource','fingerprint']) && (d.menuId==null || ident(d.menuId))
+    && (!('recipeSource' in d) || (d.menuId==null && d.recipeSource is map
+        && d.recipeSource.keys().hasOnly(['id','portions']) && integer(d.recipeSource.portions,1)
+        && (d.recipeSource.id==null || ident(d.recipeSource.id))))
+    && d.fingerprint.matches('^[a-f0-9]{16}$');
+  }
   function fraction(q){return str(q,300) && q.matches('^(0|[1-9][0-9]*)(/[1-9][0-9]*)?$');}
   function source(s){
    return s is map && s.keys().hasOnly(['name','qty','cost','recipe']) && str(s.name,120) && ident(s.recipe) && fraction(s.qty) && (s.cost==null || fraction(s.cost));
@@ -37,15 +43,19 @@ service cloud.firestore {
     && d.sources is list && d.sources.size()<=60 && (d.manual ? d.sources.size()==0 && d.qty=='0' : d.sources.size()>0 && source(d.sources[0]) && d.text=='' && (d.qty=='0')==(d.unit=='selon goût'));}
   function valid(d,id){
    return d.schema==1 && d.rev is int && d.rev>0 && (id=='state' ?
-   d.keys().hasOnly(['schema','rev','count']) && integer(d.count,0) && d.count<=420 :
+   d.keys().hasOnly(['schema','rev','count','writer']) && (!('writer' in d) || d.writer==11) && integer(d.count,0) && d.count<=420 :
    ident(id) && d.id==id && d.created is int && d.created>0 && d.modified is int && d.modified>0 && str(d.name,120) && d.name.size()>0 &&
    (d.kind=='item' ? item(d) : d.archived is bool && (
    (d.kind=='ingredient' && ingredient(d)) || (d.kind=='recipe' && recipe(d)) || (d.kind=='menu' && menu(d)) || (d.kind=='list' && shopping(d)))));
   }
   match /users/{uid}/records/{id} {
-   allow read, delete: if active(uid);
+   // Un client V1 écrit toujours state sans writer dans sa transaction.
+   // Le verrou ne s’applique pas aux coches, qui modifient seulement checked.
+   allow read: if active(uid);
+   allow delete: if active(uid) && id!='state';
    allow create: if active(uid) && valid(request.resource.data,id);
    allow update: if active(uid) && valid(request.resource.data,id)
+    && (id!='state' || !('writer' in resource.data) || request.resource.data.get('writer',0)==11)
     && (id=='state' || resource.data.kind!='item' || resource.data.manual ||
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['checked']));
   }

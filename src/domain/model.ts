@@ -112,6 +112,7 @@ const list = z.strictObject({
   ...named,
   kind: z.literal('list'),
   menuId: uid.nullable(),
+  recipeSource: z.strictObject({ id: uid.nullable(), portions: whole }).optional(),
   fingerprint: z.string().regex(/^[a-f0-9]{16}$/),
 })
 const rational = z
@@ -167,7 +168,13 @@ export function put(b: Book, e: Entity) {
 }
 export function remove(b: Book, e: Entity) {
   const next = group(all(b).filter((x) => x.id !== e.id && (x.kind !== 'item' || x.listId !== e.id)))
-  next.lists = next.lists.map((l) => (l.menuId === e.id ? revise({ ...l, menuId: null }) : l))
+  next.lists = next.lists.map((l) =>
+    l.menuId === e.id
+      ? revise({ ...l, menuId: null })
+      : l.recipeSource?.id === e.id
+        ? revise({ ...l, recipeSource: { ...l.recipeSource, id: null } })
+        : l,
+  )
   return next
 }
 export function canonical(v: unknown): string {
@@ -213,14 +220,25 @@ export function validate(data: unknown): Book {
     ) ||
     b.lists.some(
       (l) =>
-        (l.menuId !== null && !has(b.menus, l.menuId)) ||
+        (l.menuId !== null && (!has(b.menus, l.menuId) || !!l.recipeSource)) ||
+        (!!l.recipeSource?.id && !has(b.recipes, l.recipeSource.id)) ||
         !b.items.some((i) => i.listId === l.id && !i.manual),
     ) ||
     b.items.some((i) => !has(b.lists, i.listId))
   )
     throw Error('Référence manquante ou encore utilisée. Vérifiez le carnet.')
   if (
-    !unique(b.lists.flatMap((l) => (!l.archived && l.menuId ? [l.menuId] : []))) ||
+    !unique(
+      b.lists.flatMap((l) =>
+        l.archived
+          ? []
+          : l.menuId
+            ? ['m:' + l.menuId]
+            : l.recipeSource?.id
+              ? ['r:' + l.recipeSource.id]
+              : [],
+      ),
+    ) ||
     !unique(b.items.map((i) => i.listId + '_' + i.key))
   )
     throw Error('Liste ou article en double.')
@@ -244,7 +262,7 @@ export function validate(data: unknown): Book {
 export function serialize(b: Book) {
   return JSON.stringify({
     format: 'toque-toque',
-    version: 1,
+    version: 2,
     date: new Date().toISOString(),
     data: validate(b),
   })
@@ -254,7 +272,7 @@ export function parseBackup(text: string) {
   const result = z
     .strictObject({
       format: z.literal('toque-toque'),
-      version: z.literal(1),
+      version: z.union([z.literal(1), z.literal(2)]),
       date: z.iso.datetime(),
       data: z.unknown(),
     })
