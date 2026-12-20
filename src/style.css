@@ -1056,3 +1056,29 @@ h3 a {
     font-size: 13px;
   }
 }
+.catalog .section-toggle {
+  width: 100%;
+  justify-content: flex-start;
+  font: inherit;
+  font-size: clamp(21px, 2vw, 26px);
+  padding: 12px 0;
+  background: none;
+  border: none;
+  text-align: left;
+}
+.catalog .section-toggle[aria-disabled='true'] {
+  cursor: default;
+}
+.catalog .section-toggle .tag {
+  font-family: DM, sans-serif;
+  font-size: 14px;
+  padding: 4px 10px;
+  border-radius: 20px;
+}
+.catalog > .panel {
+  padding-block: 3px;
+}
+.catalog + .catalog {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}

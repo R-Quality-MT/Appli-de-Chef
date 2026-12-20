@@ -1,3 +1,4 @@
+import { Sections } from '../components/Sections'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
@@ -200,8 +201,13 @@ export function Ingredients() {
         <SearchBox placeholder="Rechercher un ingrédient" value={q} change={setQ} />
         <Archives active={archived} set={toggle} />
       </div>
-      <div className="panel">
-        {found.map((i) => {
+      <Sections
+        rows={found}
+        section={(i) => (aisles.includes(i.aisle) ? i.aisle : 'Autres')}
+        order={aisles}
+        search={q}
+      >
+        {(i) => {
           const used = book.recipes.some((x) => x.parts.some((l) => l.ingredient === i.id))
           return (
             <div key={i.id} className="between entry">
@@ -240,11 +246,11 @@ export function Ingredients() {
               </div>
             </div>
           )
-        })}
-        {!found.length && (
-          <p>Aucun ingrédient {q ? 'trouvé.' : archived ? 'archivé.' : 'pour le moment.'}</p>
-        )}
-      </div>
+        }}
+      </Sections>
+      {!found.length && (
+        <p>Aucun ingrédient {q ? 'trouvé.' : archived ? 'archivé.' : 'pour le moment.'}</p>
+      )}
       {editing && <IngredientModal initial={editing} close={() => edit(undefined)} />}
     </>
   )
@@ -393,8 +399,15 @@ export function Library({
           )}
         </Empty>
       )}
-      <div className={menu ? 'stack smallgap' : 'gridcards'}>
-        {found.map(({ r, c }) => {
+      <Sections
+        rows={found}
+        section={(x) => x.r.category}
+        order={categories}
+        layout="gridcards"
+        search={f.search}
+        flat={!!menu}
+      >
+        {({ r, c }) => {
           const already = menu?.dishes.some((d) => d.recipe === r.id)
           return (
             <article className="panel stack smallgap" key={r.id}>
@@ -427,8 +440,8 @@ export function Library({
               </div>
             </article>
           )
-        })}
-      </div>
+        }}
+      </Sections>
     </div>
   )
 }

@@ -33,12 +33,12 @@ export const units = [
 ] as const
 export const categories = [
   'Apéritif',
+  'Boisson',
   'Entrée',
   'Plat',
   'Accompagnement',
   'Fromage',
   'Dessert',
-  'Boisson',
   'Autre',
 ] as const
 export const profiles = ['Viande', 'Poisson', 'Végé', 'Non précisé'] as const
@@ -67,7 +67,11 @@ const named = { ...meta, name, archived: z.boolean() }
 const ing = z.strictObject({
   ...named,
   kind: z.literal('ingredient'),
-  aisle: z.enum(aisles),
+  aisle: z
+    .string()
+    .max(120)
+    .optional()
+    .transform((x) => aisles.find((a) => a === x) ?? 'Autres'),
   price: z
     .strictObject({ amount: decimal, qty: positive, unit: z.enum(units).exclude([taste]) })
     .nullable(),
