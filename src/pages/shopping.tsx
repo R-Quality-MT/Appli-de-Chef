@@ -24,11 +24,22 @@ import {
   byName,
   aisles,
   type Menu,
+  type Recipe,
+  whole,
   type Aisle,
   type Item,
   type List,
 } from '../domain/model'
-import { amount, money, generate, snapshot, quantity, estimate } from '../domain/math'
+import {
+  fromRecipe,
+  activeFor,
+  amount,
+  money,
+  generate,
+  snapshot,
+  quantity,
+  estimate,
+} from '../domain/math'
 import {
   useApp,
   Title,
@@ -40,6 +51,9 @@ import {
   dateText,
   Price,
   useDirty,
+  NumberField,
+  safe,
+  count,
 } from '../components/ui'
 export function Generate({ menu: m, inside = false }: { menu: Menu; inside?: boolean }) {
   const { book, commit, blocked, busy, revision } = useApp()
@@ -102,27 +116,7 @@ export function Generate({ menu: m, inside = false }: { menu: Menu; inside?: boo
             La version actuelle restera dans l’historique. Vos articles manuels et leurs coches seront
             conservés.
           </p>
-          <h3>Ajouts ({diff.added.length})</h3>
-          {diff.added.map((i) => (
-            <p key={i.key}>
-              {i.name} · {quantity(i)}
-            </p>
-          ))}
-          <h3>Changements ({diff.changed.length})</h3>
-          {diff.changed.map(({ from, to }) => (
-            <p key={to.key}>
-              {from.name} · {quantity(from)} → {to.name} · {quantity(to)}
-              {from.aisle !== to.aisle && ' · ' + to.aisle}
-              {to.verify ? ' · Quantité à vérifier' : from.checked ? ' · Coche conservée' : ''}
-              {from.qty === to.qty && ' · Source ou tarif modifié'}
-            </p>
-          ))}
-          <h3>Retraits ({diff.removed.length})</h3>
-          {diff.removed.map((i) => (
-            <p key={i.key}>
-              {i.name} · {quantity(i)}
-            </p>
-          ))}
+          <Differences diff={diff} />
           {preview !== revision && (
             <p role="alert">Le carnet a changé. Fermez cet aperçu puis rouvrez-le.</p>
           )}
@@ -141,6 +135,154 @@ export function Generate({ menu: m, inside = false }: { menu: Menu; inside?: boo
     </>
   )
 }
+function Differences({ diff }: { diff: ReturnType<typeof snapshot> }) {
+  return (
+    <>
+      {' '}
+      <h3>Ajouts ({diff.added.length})</h3>
+      {diff.added.map((i) => (
+        <p key={i.key}>
+          {i.name} · {quantity(i)}
+        </p>
+      ))}
+      <h3>Changements ({diff.changed.length})</h3>
+      {diff.changed.map(({ from, to }) => (
+        <p key={to.key}>
+          {from.name} · {quantity(from)} → {to.name} · {quantity(to)}
+          {from.aisle !== to.aisle && ' · ' + to.aisle}
+          {to.verify ? ' · Quantité à vérifier' : from.checked ? ' · Coche conservée' : ''}
+          {from.qty === to.qty && ' · Source ou tarif modifié'}
+        </p>
+      ))}
+      <h3>Retraits ({diff.removed.length})</h3>
+      {diff.removed.map((i) => (
+        <p key={i.key}>
+          {i.name} · {quantity(i)}
+        </p>
+      ))}
+    </>
+  )
+}
+export function RecipeList({
+  recipe,
+  portions,
+  inside = false,
+}: {
+  recipe: Recipe
+  portions: number
+  inside?: boolean
+}) {
+  const { book, revision, blocked, busy, commit } = useApp()
+  const nav = useNavigate()
+  const [preview, open] = useState<number>()
+  const [value, setValue] = useState(portions)
+  const source = fromRecipe(recipe, safe(value))
+  const active = activeFor(book, source)
+  const diff = snapshot(source, book, active)
+  const stale = active && active.fingerprint !== diff.list.fingerprint
+  const modified =
+    active &&
+    active.fingerprint !==
+      snapshot(fromRecipe(recipe, active.recipeSource!.portions), book).list.fingerprint
+  const valid = whole.safeParse(value).success
+  const disabled = !valid || busy || blocked || preview !== revision
+  async function run(restart = false) {
+    if (disabled) return
+    if (restart && !confirm('Archiver la liste et repartir sans articles manuels ni coches ?')) return
+    const result = generate(source, book, restart ? 'restart' : active ? 'refresh' : 'new')
+    if (result.book === book || (await commit(result.book))) {
+      open(undefined)
+      nav('/courses/' + result.list.id)
+    }
+  }
+  return (
+    <>
+      {modified && <span className="tag warm">Recette modifiée</span>}
+      <button
+        type="button"
+        className={inside ? '' : 'primary'}
+        onClick={() => {
+          setValue(whole.safeParse(portions).success ? portions : recipe.servings)
+          open(revision)
+        }}
+      >
+        <ShoppingBasket />
+        {inside ? 'Ajuster ou actualiser' : 'Générer ma liste de courses'}
+      </button>
+      {preview !== undefined && (
+        <Modal title="Courses de la recette" close={() => open(undefined)}>
+          <h3>{recipe.name}</h3>
+          {active && (
+            <div className="notice">
+              Liste active pour {count(active.recipeSource!.portions, 'portion')}.{' '}
+              <Link className="textlink" onClick={() => open(undefined)} to={'/courses/' + active.id}>
+                Reprendre mes courses <ArrowRight />
+              </Link>
+            </div>
+          )}
+          <NumberField label="Portions à préparer" value={value} change={setValue} />
+          {valid ? (
+            <>
+              <div className="panel stack smallgap">
+                {diff.items
+                  .filter((i) => !i.manual)
+                  .map((i) => (
+                    <div key={i.key} className="between">
+                      <strong>{i.name}</strong>
+                      <span>{quantity(i)}</span>
+                    </div>
+                  ))}
+                <Price
+                  cost={estimate(
+                    diff.items.flatMap((i) =>
+                      i.sources.map((s) => ({ cost: s.cost !== null ? new F(s.cost) : null })),
+                    ),
+                  )}
+                />
+              </div>
+              {stale && (
+                <>
+                  <p>
+                    La version précédente restera dans l’historique. Vos articles manuels seront
+                    conservés.
+                  </p>
+                  <Differences diff={diff} />
+                </>
+              )}
+            </>
+          ) : (
+            <p role="alert">Indiquez de 1 à 9 999 portions entières.</p>
+          )}
+          {preview !== revision && (
+            <p role="alert">Le carnet a changé. Fermez puis rouvrez cet aperçu.</p>
+          )}
+          {blocked && <p>Attendez la synchronisation pour créer ou modifier une liste.</p>}
+          <div className="row">
+            <button onClick={() => open(undefined)}>Annuler</button>
+            {(!active || stale) && (
+              <button className="primary" disabled={disabled} onClick={() => run()}>
+                {active ? 'Confirmer la mise à jour' : 'Générer ma liste'}
+              </button>
+            )}
+            {active && (
+              <button disabled={disabled} onClick={() => run(true)}>
+                Archiver et recommencer
+              </button>
+            )}
+          </div>
+        </Modal>
+      )}
+    </>
+  )
+}
+function Origin({ list }: { list: List }) {
+  return (
+    <span className="tag">
+      {list.recipeSource ? 'Recette · ' + count(list.recipeSource.portions, 'portion') : 'Menu'}
+      {!(list.recipeSource?.id || list.menuId) && ' · source supprimée'}
+    </span>
+  )
+}
 function ListCard({ list: l }: { list: List }) {
   const { book } = useApp(),
     items = book.items.filter((i) => i.listId === l.id),
@@ -149,6 +291,7 @@ function ListCard({ list: l }: { list: List }) {
     <Link to={'/courses/' + l.id} className="panel between menuCard">
       <div>
         <h3>{l.name}</h3>
+        <Origin list={l} />
         <span className="meta">
           {dateText(l.created)} · {done} / {items.length} cochés
         </span>
@@ -342,7 +485,9 @@ export function ListDetail({ id }: { id?: string }) {
   useDirty(!!manual)
   const list = book.lists.find((l) => l.id === id)
   const m = book.menus.find((x) => x.id === list?.menuId)
-  const replacement = m && book.lists.find((l) => l.menuId === m.id && !l.archived && l.id !== id)
+  const recipe = book.recipes.find((x) => x.id === list?.recipeSource?.id)
+  const source = m ?? (recipe && fromRecipe(recipe, list!.recipeSource!.portions))
+  const replacement = source && list?.archived && activeFor(book, source)
   const lines = book.items.filter((i) => i.listId === id).sort(byName),
     done = lines.filter((i) => i.checked)
   const previous = useRef(list?.archived)
@@ -375,6 +520,9 @@ export function ListDetail({ id }: { id?: string }) {
   return (
     <div className="shopping stack">
       <Title title={list.name} back={['/courses', 'Courses']} />
+      <div>
+        <Origin list={list} />
+      </div>
       <div className="between listMeta">
         <div>
           <p>
@@ -410,10 +558,14 @@ export function ListDetail({ id }: { id?: string }) {
             </Link>
           )}
         </div>
+      ) : recipe ? (
+        <div className="row">
+          <RecipeList recipe={recipe} portions={list.recipeSource!.portions} inside />
+        </div>
       ) : m ? (
         <Generate menu={m} inside />
       ) : (
-        <p>Le menu d’origine a été supprimé. Cette liste reste autonome.</p>
+        <p>La source a été supprimée. Cette liste reste autonome.</p>
       )}
       <div className="progress stack smallgap">
         <div className="between">

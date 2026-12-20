@@ -33,12 +33,12 @@ export const units = [
 ] as const
 export const categories = [
   'Apéritif',
+  'Boisson',
   'Entrée',
   'Plat',
   'Accompagnement',
   'Fromage',
   'Dessert',
-  'Boisson',
   'Autre',
 ] as const
 export const profiles = ['Viande', 'Poisson', 'Végé', 'Non précisé'] as const
@@ -64,13 +64,90 @@ const uid = z.string().regex(/^[a-zA-Z0-9-]{1,64}$/)
 const name = z.string().trim().min(1).max(120)
 const meta = { id: uid, schema: z.literal(1), rev: z.int().positive(), created: date, modified: date }
 const named = { ...meta, name, archived: z.boolean() }
+export const kitchenUnits = [
+  'pièce',
+  'sachet',
+  'boîte',
+  'botte',
+  'gousse',
+  'tranche',
+  'cuillère à café',
+  'cuillère à soupe',
+  'pincée',
+] as const
+const equivalence = z.strictObject({
+  unit: z.enum(kitchenUnits),
+  qty: positive,
+  target: z.enum(['g', 'ml']),
+})
+export type Equivalence = z.infer<typeof equivalence>
+const tariff = z.strictObject({ amount: decimal, qty: positive, unit: z.enum(units).exclude([taste]) })
+const retailers = {
+  Intermarché: 'intermarche.com',
+  Carrefour: 'carrefour.fr',
+  'E.Leclerc': 'e.leclerc',
+  Auchan: 'auchan.fr',
+  'Coopérative U': 'coursesu.com',
+}
+export const offerSchema = z
+  .strictObject({
+    ingredient: name,
+    product: z.string().trim().min(1).max(180),
+    retailer: z.enum(Object.keys(retailers) as [keyof typeof retailers, ...(keyof typeof retailers)[]]),
+    qty: positive,
+    unit: z.enum(['g', 'kg', 'ml', 'cl', 'l', 'pièce']),
+    amount: positive,
+    currency: z.literal('EUR'),
+    date: z.iso.date(),
+    store: z.string().max(120),
+    location: z.enum(['local', 'national', 'non localisé']),
+    source: z.url().max(500),
+    kind: z.enum(['standard', 'économique', 'distributeur']),
+    verified: z.literal(true),
+  })
+  .refine((o) => {
+    try {
+      const u = new URL(o.source),
+        domain = retailers[o.retailer]
+      return (
+        u.protocol === 'https:' &&
+        !u.username &&
+        !u.password &&
+        !u.port &&
+        (u.hostname === domain || u.hostname === 'www.' + domain) &&
+        u.pathname.length > 2 &&
+        !u.search &&
+        !u.hash &&
+        !/recherche|search/i.test(u.pathname) &&
+        (o.location === 'local' ? o.store.trim().length > 0 : o.store === '')
+      )
+    } catch {
+      return false
+    }
+  })
+export type Offer = z.infer<typeof offerSchema>
 const ing = z.strictObject({
+  equivalences: z
+    .array(equivalence)
+    .max(kitchenUnits.length)
+    .refine((a) => unique(a.map((e) => e.unit)))
+    .optional(),
   ...named,
   kind: z.literal('ingredient'),
-  aisle: z.enum(aisles),
-  price: z
-    .strictObject({ amount: decimal, qty: positive, unit: z.enum(units).exclude([taste]) })
-    .nullable(),
+  aisle: z
+    .string()
+    .max(120)
+    .optional()
+    .transform((x) => aisles.find((a) => a === x) ?? 'Autres'),
+  price: tariff.nullable(),
+  lastPrice: z
+    .strictObject({
+      batch: uid,
+      rev: z.int().positive(),
+      previous: tariff.nullable(),
+      offer: offerSchema,
+    })
+    .optional(),
 })
 const recipe = z.strictObject({
   ...named,
@@ -102,12 +179,21 @@ const menu = z.strictObject({
   date: z.union([z.literal(''), z.iso.date()]),
   guests: whole,
   budget: z.union([z.literal(''), decimal]),
-  dishes: z.array(z.strictObject({ recipe: uid, portions: whole.nullable() })).max(40),
+  dishes: z
+    .array(
+      z.strictObject({
+        recipe: uid,
+        portions: whole.nullable(),
+        description: z.string().max(180).optional(),
+      }),
+    )
+    .max(40),
 })
 const list = z.strictObject({
   ...named,
   kind: z.literal('list'),
   menuId: uid.nullable(),
+  recipeSource: z.strictObject({ id: uid.nullable(), portions: whole }).optional(),
   fingerprint: z.string().regex(/^[a-f0-9]{16}$/),
 })
 const rational = z
@@ -163,7 +249,13 @@ export function put(b: Book, e: Entity) {
 }
 export function remove(b: Book, e: Entity) {
   const next = group(all(b).filter((x) => x.id !== e.id && (x.kind !== 'item' || x.listId !== e.id)))
-  next.lists = next.lists.map((l) => (l.menuId === e.id ? revise({ ...l, menuId: null }) : l))
+  next.lists = next.lists.map((l) =>
+    l.menuId === e.id
+      ? revise({ ...l, menuId: null })
+      : l.recipeSource?.id === e.id
+        ? revise({ ...l, recipeSource: { ...l.recipeSource, id: null } })
+        : l,
+  )
   return next
 }
 export function canonical(v: unknown): string {
@@ -209,14 +301,25 @@ export function validate(data: unknown): Book {
     ) ||
     b.lists.some(
       (l) =>
-        (l.menuId !== null && !has(b.menus, l.menuId)) ||
+        (l.menuId !== null && (!has(b.menus, l.menuId) || !!l.recipeSource)) ||
+        (!!l.recipeSource?.id && !has(b.recipes, l.recipeSource.id)) ||
         !b.items.some((i) => i.listId === l.id && !i.manual),
     ) ||
     b.items.some((i) => !has(b.lists, i.listId))
   )
     throw Error('Référence manquante ou encore utilisée. Vérifiez le carnet.')
   if (
-    !unique(b.lists.flatMap((l) => (!l.archived && l.menuId ? [l.menuId] : []))) ||
+    !unique(
+      b.lists.flatMap((l) =>
+        l.archived
+          ? []
+          : l.menuId
+            ? ['m:' + l.menuId]
+            : l.recipeSource?.id
+              ? ['r:' + l.recipeSource.id]
+              : [],
+      ),
+    ) ||
     !unique(b.items.map((i) => i.listId + '_' + i.key))
   )
     throw Error('Liste ou article en double.')
@@ -240,7 +343,7 @@ export function validate(data: unknown): Book {
 export function serialize(b: Book) {
   return JSON.stringify({
     format: 'toque-toque',
-    version: 1,
+    version: 2,
     date: new Date().toISOString(),
     data: validate(b),
   })
@@ -250,7 +353,7 @@ export function parseBackup(text: string) {
   const result = z
     .strictObject({
       format: z.literal('toque-toque'),
-      version: z.literal(1),
+      version: z.union([z.literal(1), z.literal(2)]),
       date: z.iso.datetime(),
       data: z.unknown(),
     })

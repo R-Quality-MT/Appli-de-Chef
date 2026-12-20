@@ -1,3 +1,6 @@
+import { Prices } from '../components/Prices'
+import { RecipeList } from './shopping'
+import { Sections } from '../components/Sections'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
@@ -14,6 +17,8 @@ import {
 } from 'lucide-react'
 import {
   aisles,
+  kitchenUnits,
+  type Equivalence,
   units,
   profiles,
   categories,
@@ -36,7 +41,16 @@ import {
   type Aisle,
   type Unit,
 } from '../domain/model'
-import { adjust, estimate, amount, filterRecipes, initialFilter, money } from '../domain/math'
+import {
+  quote,
+  measure,
+  adjust,
+  estimate,
+  amount,
+  filterRecipes,
+  initialFilter,
+  money,
+} from '../domain/math'
 import {
   useApp,
   Title,
@@ -70,7 +84,7 @@ function IngredientModal({
   const modifying = book.ingredients.find((x) => x.id === initial.id)
   const [started] = useState(modifying)
   const matches = book.ingredients.filter(
-    (x) => x.id !== d.id && norm(d.name) && norm(x.name).includes(norm(d.name)),
+    (x) => x.id !== d.id && norm(d.name) && (' ' + norm(x.name)).includes(' ' + norm(d.name)),
   )
   const exists = matches.find((x) => norm(x.name) === norm(d.name))
   const dirty =
@@ -93,6 +107,8 @@ function IngredientModal({
       (!decimal.safeParse(price.amount).success || !positive.safeParse(price.qty).success)
     )
       return alert('Indiquez un prix positif ou nul et une référence supérieure à zéro.')
+    if (d.equivalences?.some((e) => !positive.safeParse(e.qty).success))
+      return alert('Indiquez une équivalence positive par unité ou retirez la ligne.')
     const item = { ...d, name: d.name.trim(), price: price.amount ? price : null }
     if (await commit(put(book, modifying ? revise(item) : item))) {
       select?.(item)
@@ -173,9 +189,107 @@ function IngredientModal({
         <small>
           Prix personnel pour cette quantité. Laissez le prix vide si vous ne le connaissez pas.
         </small>
+        <Equivalences rows={d.equivalences ?? []} set={(equivalences) => set({ ...d, equivalences })} />
         <Save />
       </form>
     </Modal>
+  )
+}
+function Equivalences({ rows, set }: { rows: Equivalence[]; set: (rows: Equivalence[]) => void }) {
+  const available = kitchenUnits.filter((u) => !rows.some((e) => e.unit === u))
+  const patch = (i: number, fields: Partial<Equivalence>) => set(adjustArray(rows, i, fields))
+  return (
+    <section className="stack smallgap">
+      <h3>Équivalences de cuisine</h3>
+      <small>
+        Facultatif · Pour chiffrer cet ingrédient, précisez le poids ou le volume d’une unité. Les
+        courses garderont l’unité de la recette.
+      </small>
+      {rows.map((e, i) => (
+        <div key={i} className="equiv">
+          <Choice
+            label="Une unité"
+            value={e.unit}
+            options={[e.unit, ...available]}
+            change={(unit) => patch(i, { unit: unit as Equivalence['unit'] })}
+          />
+          <label>
+            Équivaut à
+            <input
+              required
+              placeholder="Ex. 5"
+              inputMode="decimal"
+              value={e.qty}
+              onChange={(event) => patch(i, { qty: event.target.value })}
+            />
+          </label>
+          <Choice
+            label="Mesure"
+            value={e.target}
+            options={['g', 'ml']}
+            change={(target) => patch(i, { target: target as Equivalence['target'] })}
+          />
+          <button
+            type="button"
+            className="icon danger"
+            aria-label={'Retirer ' + e.unit}
+            onClick={() => {
+              if (confirm('Supprimer cette équivalence ?')) set(rows.filter((_, j) => i !== j))
+            }}
+          >
+            <Trash2 />
+          </button>
+        </div>
+      ))}
+      {!!available.length && (
+        <button
+          type="button"
+          onClick={() => set([...rows, { unit: available[0], qty: '', target: 'g' }])}
+        >
+          <Plus />
+          Ajouter une équivalence
+        </button>
+      )}
+    </section>
+  )
+}
+function LinePrice({
+  part,
+  ingredient,
+  edit,
+}: {
+  part: Recipe['parts'][number]
+  ingredient?: Ingredient
+  edit: (x: Ingredient) => void
+}) {
+  if (!ingredient) return null
+  const m = positive.safeParse(part.qty).success ? measure(part.qty, part.unit) : null
+  const result = m && quote(ingredient, m.qty, m.unit)
+  const eq = result?.equivalent
+  const label = part.unit.startsWith('cuillère')
+    ? part.unit.replace('cuillère', 'cuillères')
+    : part.unit + 's'
+  return (
+    <div className="between linePrice">
+      <span className={result?.cost ? 'meta' : 'warn small'}>
+        {eq && m && (
+          <>
+            {part.qty.replace('.', ',')} {m.qty.gt(1) ? label : part.unit} ≈ {amount(eq.qty, eq.unit)}{' '}
+            ·{' '}
+          </>
+        )}
+        {result?.cost
+          ? money(result.cost)
+          : part.unit === taste
+            ? 'Selon goût · coût non chiffré'
+            : m
+              ? 'Estimation partielle'
+              : 'Quantité à préciser'}
+      </span>
+      <button type="button" className="plain" onClick={() => edit(ingredient)}>
+        {result?.cost ? 'Prix et équivalences' : 'Compléter la fiche'}
+      </button>
+    </div>
   )
 }
 export function Ingredients() {
@@ -190,6 +304,7 @@ export function Ingredients() {
   return (
     <>
       <Title title="Ingrédients">
+        <Prices edit={edit} />
         <button className="primary" disabled={blocked} onClick={() => edit(freshIngredient())}>
           <Plus />
           Nouvel ingrédient
@@ -200,8 +315,13 @@ export function Ingredients() {
         <SearchBox placeholder="Rechercher un ingrédient" value={q} change={setQ} />
         <Archives active={archived} set={toggle} />
       </div>
-      <div className="panel">
-        {found.map((i) => {
+      <Sections
+        rows={found}
+        section={(i) => (aisles.includes(i.aisle) ? i.aisle : 'Autres')}
+        order={aisles}
+        search={q}
+      >
+        {(i) => {
           const used = book.recipes.some((x) => x.parts.some((l) => l.ingredient === i.id))
           return (
             <div key={i.id} className="between entry">
@@ -240,11 +360,11 @@ export function Ingredients() {
               </div>
             </div>
           )
-        })}
-        {!found.length && (
-          <p>Aucun ingrédient {q ? 'trouvé.' : archived ? 'archivé.' : 'pour le moment.'}</p>
-        )}
-      </div>
+        }}
+      </Sections>
+      {!found.length && (
+        <p>Aucun ingrédient {q ? 'trouvé.' : archived ? 'archivé.' : 'pour le moment.'}</p>
+      )}
       {editing && <IngredientModal initial={editing} close={() => edit(undefined)} />}
     </>
   )
@@ -393,8 +513,15 @@ export function Library({
           )}
         </Empty>
       )}
-      <div className={menu ? 'stack smallgap' : 'gridcards'}>
-        {found.map(({ r, c }) => {
+      <Sections
+        rows={found}
+        section={(x) => x.r.category}
+        order={categories}
+        layout="gridcards"
+        search={f.search}
+        flat={!!menu}
+      >
+        {({ r, c }) => {
           const already = menu?.dishes.some((d) => d.recipe === r.id)
           return (
             <article className="panel stack smallgap" key={r.id}>
@@ -427,8 +554,8 @@ export function Library({
               </div>
             </article>
           )
-        })}
-      </div>
+        }}
+      </Sections>
     </div>
   )
 }
@@ -455,7 +582,8 @@ export function RecipeEditor({ id }: { id?: string }) {
   const [original] = useState(() => current ?? freshRecipe())
   const [r, set] = useState(original),
     [modal, edit] = useState<number>()
-  const bypass = useDirty(r !== original || modal !== undefined)
+  const [pricing, editPricing] = useState<Ingredient>()
+  const bypass = useDirty(r !== original || modal !== undefined || !!pricing)
   if (id && !current && r === original) return <Missing />
   const changed = id && current?.rev !== original.rev
   const setParts = (parts: Recipe['parts']) => set({ ...r, parts })
@@ -567,6 +695,11 @@ export function RecipeEditor({ id }: { id?: string }) {
                 change={(unit) => patch(i, { unit: unit as Unit, qty: unit === taste ? '' : p.qty })}
               />
               <Order a={r.parts} i={i} set={setParts} />
+              <LinePrice
+                part={p}
+                ingredient={ings.find((x) => x.id === p.ingredient)}
+                edit={editPricing}
+              />
             </div>
           ))}
           <div className="row">
@@ -624,6 +757,7 @@ export function RecipeEditor({ id }: { id?: string }) {
         )}
         <Save label={changed ? 'Enregistrer une copie' : 'Enregistrer la recette'} />
       </form>
+      {pricing && <IngredientModal initial={pricing} close={() => editPricing(undefined)} />}
       {modal !== undefined && (
         <IngredientModal
           initial={freshIngredient()}
@@ -707,7 +841,10 @@ export function RecipeDetail({ id }: { id?: string }) {
   return (
     <>
       <Title title={r.name} back={['/recettes', 'Recettes']} />
-      <Tags r={r} />
+      <div className="between">
+        <Tags r={r} />
+        <RecipeList recipe={r} portions={n} />
+      </div>
       <p>
         Base de {r.servings} pers. {r.prep !== null && ' · Préparation ' + r.prep + ' min'}
         {r.cook !== null && ' · Cuisson ' + r.cook + ' min'}

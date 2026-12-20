@@ -1,4 +1,8 @@
-# Déployer Toque Toque sous Windows
+# Déployer Toque Toque
+
+**Pour mettre à jour une V1 existante**, suivez la [procédure Cloud Shell et le retour arrière](docs/CLOUD_SHELL.md). Sa première partie suffit pour tester `develop`. La V1.1 étend les règles aux équivalences, aux descriptifs, à l’origine recette et aux traces de prix. Elle bloque les transactions structurelles V1 après la première écriture V1.1. L’accès propriétaire et les index restent inchangés. Conservez les règles actives avant toute publication et vérifiez les deux clients.
+
+## Première installation sous Windows
 
 Vous gardez la main sur le déploiement. Aucun compte de service, serveur personnel ou service Cloud Functions n’est nécessaire. La cible est Firebase Hosting classique et une base Cloud Firestore en mode natif. Vérifiez les quotas du projet pour votre usage.
 
@@ -51,10 +55,12 @@ Remplacez `ID_PROJET` par la valeur exacte vérifiée dans la liste. La CLI est 
 ```powershell
 npx firebase login
 npx firebase projects:list
-npx firebase deploy --only "firestore:rules,hosting" --project ID_PROJET
+npx firebase deploy --only firestore:rules --project ID_PROJET
+# Après vérification des règles et du projet
+npx firebase deploy --only hosting --project ID_PROJET
 ```
 
-Le contrôle Hosting compare le projet transmis par la CLI à la configuration et à l’empreinte des fichiers dans `dist/`. Il arrête la publication Hosting si la cible est incorrecte, si le dossier manque ou si une démo est utilisée. Vérifiez vous-même la cible avant la commande combinée, qui publie aussi les règles. Le dossier `dist-demo/` reste local.
+Le contrôle Hosting compare le projet transmis par la CLI à la configuration et à l’empreinte des fichiers dans `dist/`. Il arrête la publication Hosting si la cible est incorrecte, si le dossier manque ou si une démo est utilisée. Vérifiez vous-même la cible avant de publier les règles, puis contrôlez leur activation avant de publier Hosting. Le dossier `dist-demo/` reste local.
 
 ## 4. Activer votre seul compte
 
@@ -72,9 +78,9 @@ Sur le PC, générez une liste, puis attendez **Synchronisé**. Sur le télépho
 
 ## 6. Migrer, sauvegarder et revenir en arrière
 
-Dans la démo à son adresse d’origine, utilisez **Réglages → Exporter le carnet**. Dans le site Firebase connecté, ouvrez **Réglages → Importer un JSON**. Vérifiez les volumes. Cette action remplace le carnet courant dans sa totalité. S’il contient des données, téléchargez d’abord sa sauvegarde et vérifiez le fichier sur disque. Le transfert ne se fait jamais automatiquement.
+Uniquement pour transférer un carnet choisi vers une installation vierge, dans la démo à son adresse d’origine, utilisez **Réglages → Exporter le carnet**. Dans le site Firebase connecté, ouvrez **Réglages → Importer un JSON**. Vérifiez les volumes. Cette action remplace le carnet courant dans sa totalité. S’il contient des données, téléchargez d’abord sa sauvegarde et vérifiez le fichier sur disque. Le transfert ne se fait jamais automatiquement.
 
-Avant chaque mise à jour, attendez la fin des écritures, conservez une sauvegarde JSON et la version précédente des sources et des règles. Pour revenir en arrière, restaurez une version de Hosting depuis l’historique des versions de la console, ou recompilez l’ancienne version avec votre configuration. Vérifiez la compatibilité des règles et du format des données avant de les restaurer séparément. Un retour Hosting ne restaure aucune donnée Firestore. N’importez le JSON antérieur qu’après avoir sauvegardé l’état actuel.
+Avant chaque mise à jour, attendez la fin des écritures, conservez une sauvegarde JSON et la version précédente des sources et des règles. Après des écritures V1.1, le site V1 peut devenir incompatible. Consultez le [plan de retour arrière](docs/CLOUD_SHELL.md) avant toute restauration Hosting. Vérifiez la compatibilité des règles et du format des données avant de les restaurer séparément. Un retour Hosting ne restaure aucune donnée Firestore. N’importez le JSON antérieur qu’après avoir sauvegardé l’état actuel.
 
 ## Diagnostic
 

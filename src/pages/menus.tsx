@@ -1,3 +1,4 @@
+import { MenuPdf } from '../components/MenuPdf'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Plus, CalendarDays, Users, ChevronRight, Link2, Unlink } from 'lucide-react'
@@ -187,6 +188,15 @@ function Dishes({
                     </label>
                     <Order a={m.dishes} i={i} set={set} />
                   </div>
+                  <label>
+                    Description pour les invités
+                    <input
+                      placeholder="Facultatif · sur la carte PDF"
+                      maxLength={180}
+                      value={m.dishes[i].description ?? ''}
+                      onChange={(e) => set(adjustArray(m.dishes, i, { description: e.target.value }))}
+                    />
+                  </label>
                   <div className="row">
                     {linked ? (
                       <span className="tag">
@@ -303,7 +313,7 @@ export function MenuEditor({ id }: { id?: string }) {
             </label>
           </div>
           <label>
-            Description
+            Description du menu (visible sur le PDF)
             <input
               value={m.description}
               maxLength={500}
@@ -347,7 +357,12 @@ export function MenuDetail({ id }: { id?: string }) {
   return (
     <>
       <Title title={m.name} back={['/menus', 'Menus']}>
-        {!!m.dishes.length && <Generate menu={m} />}
+        {!!m.dishes.length && (
+          <>
+            <Generate menu={m} />
+            <MenuPdf menu={m} />
+          </>
+        )}
       </Title>
       <div className="row meta">
         <CalendarDays />
