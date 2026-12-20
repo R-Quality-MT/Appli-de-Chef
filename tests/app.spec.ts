@@ -290,3 +290,78 @@ test('compléter une équivalence dans une recette sans perdre la saisie', async
   await page.getByText('Enregistrer la recette').click()
   await expect(page.getByRole('heading', { name: 'Aïoli' })).toBeVisible()
 })
+
+import { examples as fakeBook } from '../src/demo/examples'
+import { serialize as encodeBook, base as newRecord, categories as types } from '../src/domain/model'
+import { PDFDocument } from 'pdf-lib'
+for (const long of [false, true])
+  test(
+    'PDF local sélectionnable ' + (long ? '40 recettes sans date' : 'de Noël hors connexion'),
+    async ({ page, context }, info) => {
+      await page.setViewportSize({ width: long ? 1440 : 360, height: 850 })
+      const b = fakeBook(),
+        m = b.menus[0]
+      m.date = long ? '' : '2026-12-24'
+      m.description = 'À la lueur des bougies'
+      const small = [
+        ['Entrée', 'Velouté de châtaignes', 'Écume de lait et noisettes torréfiées'],
+        ['Plat', 'Ballotine de volaille', 'Jus au thym, pommes de terre fondantes'],
+        ['Dessert', 'Poires rôties à la crème', 'Vanille de Madagascar et éclats de meringue'],
+        ['Boisson', 'Pétillant de pomme', 'Au romarin frais'],
+      ] as const
+      b.recipes = Array.from({ length: long ? 40 : 4 }, (_, i) => ({
+        ...b.recipes[0],
+        ...newRecord(),
+        category: long ? types[i % types.length] : small[i][0],
+        name: long
+          ? 'Préparation ' +
+            (i + 1) +
+            ' · ' +
+            (i === 7 ? 'É'.repeat(96) : 'Cœur d’artichaut aux herbes du jardin')
+          : small[i][1],
+        notes: 'PRIVÉ',
+        steps: ['TECHNIQUE'],
+      }))
+      m.dishes = b.recipes.map((r, i) => ({
+        recipe: r.id,
+        portions: null,
+        description: long ? 'Crème d’Isigny, poivre fraîchement moulu et fleurs de thym' : small[i][2],
+      }))
+      await page.goto('/reglages')
+      await page
+        .locator('input[type=file]')
+        .setInputFiles({
+          name: 'menu.json',
+          mimeType: 'application/json',
+          buffer: Buffer.from(encodeBook(b)),
+        })
+      await page.getByText('Confirmer le remplacement').click()
+      await page.getByText('Carnet restauré.').waitFor()
+      await page.goto('/menus/' + m.id)
+      await page.evaluate(async () => {
+        await navigator.serviceWorker.ready
+      })
+      if (!long) await context.setOffline(true)
+      await page.getByText('Télécharger le menu en PDF').click()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByRole('img').first().waitFor({ timeout: 10000 })
+      await fit(page)
+      expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+      const pending = page.waitForEvent('download')
+      await dialog.getByText('Télécharger le PDF').click()
+      const download = await pending
+      const dest = process.env.TOQUE_ARTIFACTS
+        ? process.env.TOQUE_ARTIFACTS + (long ? '/long.pdf' : '/menu-exemple.pdf')
+        : info.outputPath('menu.pdf')
+      await download.saveAs(dest)
+      const pdf = await PDFDocument.load(readFileSync(dest))
+      expect(pdf.getPageCount()).toBe(await dialog.getByRole('img').count())
+      if (long) expect(pdf.getPageCount()).toBeGreaterThan(1)
+      else {
+        expect(pdf.getPageCount()).toBe(1)
+        expect(download.suggestedFilename()).toBe('Toque-Toque-Reveillon-de-Noel-2026-12-24.pdf')
+      }
+      await dialog.getByText('Revenir au menu').click()
+      await expect(dialog).toHaveCount(0)
+    },
+  )

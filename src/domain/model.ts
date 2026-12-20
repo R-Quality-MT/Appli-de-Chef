@@ -128,7 +128,15 @@ const menu = z.strictObject({
   date: z.union([z.literal(''), z.iso.date()]),
   guests: whole,
   budget: z.union([z.literal(''), decimal]),
-  dishes: z.array(z.strictObject({ recipe: uid, portions: whole.nullable() })).max(40),
+  dishes: z
+    .array(
+      z.strictObject({
+        recipe: uid,
+        portions: whole.nullable(),
+        description: z.string().max(180).optional(),
+      }),
+    )
+    .max(40),
 })
 const list = z.strictObject({
   ...named,

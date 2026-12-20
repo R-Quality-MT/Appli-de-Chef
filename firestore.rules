@@ -31,8 +31,54 @@ service cloud.firestore {
    && d.parts is list && d.parts.size()>=1 && d.parts.size()<=60 && d.parts[0] is map && d.parts[0].keys().hasOnly(['ingredient','qty','unit']) && ident(d.parts[0].ingredient)
    && ((unit(d.parts[0].unit) && number(d.parts[0].qty) && d.parts[0].qty.matches('.*[1-9].*')) || (d.parts[0].unit=='selon goût' && d.parts[0].qty==''))
    && d.steps is list && d.steps.size()<=40 && str(d.notes,3000);}
+  // Un seul tableau complété pour contrôler les 40 descriptifs sous le plafond de 1000 expressions.
+  function guestText(dishes){
+   let a=dishes.concat([{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}]);
+   return a[0].get('description','').matches('(?s)^.{0,180}$')
+    && a[1].get('description','').matches('(?s)^.{0,180}$')
+    && a[2].get('description','').matches('(?s)^.{0,180}$')
+    && a[3].get('description','').matches('(?s)^.{0,180}$')
+    && a[4].get('description','').matches('(?s)^.{0,180}$')
+    && a[5].get('description','').matches('(?s)^.{0,180}$')
+    && a[6].get('description','').matches('(?s)^.{0,180}$')
+    && a[7].get('description','').matches('(?s)^.{0,180}$')
+    && a[8].get('description','').matches('(?s)^.{0,180}$')
+    && a[9].get('description','').matches('(?s)^.{0,180}$')
+    && a[10].get('description','').matches('(?s)^.{0,180}$')
+    && a[11].get('description','').matches('(?s)^.{0,180}$')
+    && a[12].get('description','').matches('(?s)^.{0,180}$')
+    && a[13].get('description','').matches('(?s)^.{0,180}$')
+    && a[14].get('description','').matches('(?s)^.{0,180}$')
+    && a[15].get('description','').matches('(?s)^.{0,180}$')
+    && a[16].get('description','').matches('(?s)^.{0,180}$')
+    && a[17].get('description','').matches('(?s)^.{0,180}$')
+    && a[18].get('description','').matches('(?s)^.{0,180}$')
+    && a[19].get('description','').matches('(?s)^.{0,180}$')
+    && a[20].get('description','').matches('(?s)^.{0,180}$')
+    && a[21].get('description','').matches('(?s)^.{0,180}$')
+    && a[22].get('description','').matches('(?s)^.{0,180}$')
+    && a[23].get('description','').matches('(?s)^.{0,180}$')
+    && a[24].get('description','').matches('(?s)^.{0,180}$')
+    && a[25].get('description','').matches('(?s)^.{0,180}$')
+    && a[26].get('description','').matches('(?s)^.{0,180}$')
+    && a[27].get('description','').matches('(?s)^.{0,180}$')
+    && a[28].get('description','').matches('(?s)^.{0,180}$')
+    && a[29].get('description','').matches('(?s)^.{0,180}$')
+    && a[30].get('description','').matches('(?s)^.{0,180}$')
+    && a[31].get('description','').matches('(?s)^.{0,180}$')
+    && a[32].get('description','').matches('(?s)^.{0,180}$')
+    && a[33].get('description','').matches('(?s)^.{0,180}$')
+    && a[34].get('description','').matches('(?s)^.{0,180}$')
+    && a[35].get('description','').matches('(?s)^.{0,180}$')
+    && a[36].get('description','').matches('(?s)^.{0,180}$')
+    && a[37].get('description','').matches('(?s)^.{0,180}$')
+    && a[38].get('description','').matches('(?s)^.{0,180}$')
+    && a[39].get('description','').matches('(?s)^.{0,180}$');
+  }
   function menu(d){return fields(d,['guests','budget','dishes','description','date']) && integer(d.guests,1) && (d.budget==''||number(d.budget)) && str(d.description,500) && str(d.date,10)
-   && d.dishes is list && d.dishes.size()<=40 && (d.dishes.size()==0 || (d.dishes[0] is map && d.dishes[0].keys().hasOnly(['recipe','portions']) && ident(d.dishes[0].recipe) && (d.dishes[0].portions==null || integer(d.dishes[0].portions,1))));}
+   && d.dishes is list && d.dishes.size()<=40
+   && guestText(d.dishes)
+   && (d.dishes.size()==0 || (d.dishes[0] is map && d.dishes[0].keys().hasOnly(['recipe','portions','description']) && ident(d.dishes[0].recipe) && (d.dishes[0].portions==null || integer(d.dishes[0].portions,1))));}
   function shopping(d){
    return fields(d,['menuId','recipeSource','fingerprint']) && (d.menuId==null || ident(d.menuId))
     && (!('recipeSource' in d) || (d.menuId==null && d.recipeSource is map

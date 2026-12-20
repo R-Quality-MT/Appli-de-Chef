@@ -142,3 +142,31 @@ test('équivalences facultatives et positives', async () => {
   }
   await assertFails(write(Array(10).fill(row)))
 })
+
+test('menu ancien et quarante descriptions destinées aux invités', async () => {
+  const ref = doc(owner, 'users/chef/records/menu')
+  const menu = {
+    schema: 1,
+    kind: 'menu',
+    id: 'menu',
+    created: 1,
+    modified: 1,
+    rev: 1,
+    archived: false,
+    name: 'Fête',
+    guests: 2,
+    date: '',
+    budget: '',
+    description: '',
+    dishes: [{ recipe: 'r', portions: null }],
+  }
+  await assertSucceeds(setDoc(ref, menu))
+  const dishes = Array.from({ length: 40 }, (_, i) => ({
+    recipe: 'r' + i,
+    portions: null,
+    description: 'À table',
+  }))
+  await assertSucceeds(setDoc(ref, { ...menu, dishes }))
+  dishes[39].description = 'x'.repeat(181)
+  await assertFails(setDoc(ref, { ...menu, dishes }))
+})
