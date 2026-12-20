@@ -328,13 +328,11 @@ for (const long of [false, true])
         description: long ? 'Crème d’Isigny, poivre fraîchement moulu et fleurs de thym' : small[i][2],
       }))
       await page.goto('/reglages')
-      await page
-        .locator('input[type=file]')
-        .setInputFiles({
-          name: 'menu.json',
-          mimeType: 'application/json',
-          buffer: Buffer.from(encodeBook(b)),
-        })
+      await page.locator('input[type=file]').setInputFiles({
+        name: 'menu.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(encodeBook(b)),
+      })
       await page.getByText('Confirmer le remplacement').click()
       await page.getByText('Carnet restauré.').waitFor()
       await page.goto('/menus/' + m.id)
@@ -365,3 +363,64 @@ for (const long of [false, true])
       await expect(dialog).toHaveCount(0)
     },
   )
+
+test('tarifs sur mobile, mode manuel, relevés contrôlés, refus du lot puis application et restauration', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/')
+  await page.getByText('Charger les exemples').click()
+  await page.getByText('Réveillon de Noël').waitFor()
+  await page.goto('/ingredients')
+  const open = page.getByText('Actualiser les prix par IA', { exact: true })
+  await open.click()
+  const d = page.getByRole('dialog')
+  await expect(d.getByText(/Aucun fournisseur/)).toBeVisible()
+  await expect(d.getByRole('link', { name: 'Intermarché' })).toHaveCount(6)
+  await d.getByText('Annuler').click()
+  await page.goto('/reglages')
+  await page.getByLabel(/Autoriser les relevés/).check()
+  await page.goto('/ingredients')
+  await open.click()
+  await expect(d.getByRole('checkbox', { checked: true })).toHaveCount(6)
+  const offer = {
+    ingredient: 'Volaille',
+    product: 'Volaille Carrefour',
+    retailer: 'Carrefour',
+    amount: '2,40',
+    qty: '400',
+    unit: 'g',
+    currency: 'EUR',
+    date: new Date().toISOString().slice(0, 10),
+    location: 'national',
+    store: '',
+    source: 'https://www.carrefour.fr/test-fictif',
+    kind: 'standard',
+    verified: true,
+  }
+  await d.locator('input[type=file]').setInputFiles({
+    name: 'releves-test.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify([offer])),
+  })
+  await d.getByText(/Analyser la sélection/).click()
+  await expect(d.getByText(/Écart supérieur/)).toBeVisible()
+  await expect(d.getByRole('checkbox')).not.toBeChecked()
+  await d.getByRole('checkbox').check()
+  expect(await d.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  page.once('dialog', (dialog) => dialog.dismiss())
+  await d.getByText(/Appliquer les prix/).click()
+  await expect(d.getByText(/Appliquer les prix/)).toBeVisible()
+  page.once('dialog', (dialog) => dialog.accept())
+  await d.getByText(/Appliquer les prix/).click()
+  await d.getByText(/1 tarif.*enregistré/).waitFor()
+  await d.getByText('Fermer le bilan').click()
+  await expect(page.getByText('Boucherie · 6 € pour 1 kg')).toBeVisible()
+  await page.reload()
+  await open.click()
+  page.once('dialog', (dialog) => dialog.accept())
+  await d.getByText('Annuler le dernier lot').click()
+  await d.getByText(/1 tarif.*restauré/).waitFor()
+  await d.getByText('Fermer le bilan').click()
+  await expect(page.getByText('Boucherie · 12 € pour 1 kg')).toBeVisible()
+})

@@ -81,6 +81,51 @@ const equivalence = z.strictObject({
   target: z.enum(['g', 'ml']),
 })
 export type Equivalence = z.infer<typeof equivalence>
+const tariff = z.strictObject({ amount: decimal, qty: positive, unit: z.enum(units).exclude([taste]) })
+const retailers = {
+  Intermarché: 'intermarche.com',
+  Carrefour: 'carrefour.fr',
+  'E.Leclerc': 'e.leclerc',
+  Auchan: 'auchan.fr',
+  'Coopérative U': 'coursesu.com',
+}
+export const offerSchema = z
+  .strictObject({
+    ingredient: name,
+    product: z.string().trim().min(1).max(180),
+    retailer: z.enum(Object.keys(retailers) as [keyof typeof retailers, ...(keyof typeof retailers)[]]),
+    qty: positive,
+    unit: z.enum(['g', 'kg', 'ml', 'cl', 'l', 'pièce']),
+    amount: positive,
+    currency: z.literal('EUR'),
+    date: z.iso.date(),
+    store: z.string().max(120),
+    location: z.enum(['local', 'national', 'non localisé']),
+    source: z.url().max(500),
+    kind: z.enum(['standard', 'économique', 'distributeur']),
+    verified: z.literal(true),
+  })
+  .refine((o) => {
+    try {
+      const u = new URL(o.source),
+        domain = retailers[o.retailer]
+      return (
+        u.protocol === 'https:' &&
+        !u.username &&
+        !u.password &&
+        !u.port &&
+        (u.hostname === domain || u.hostname === 'www.' + domain) &&
+        u.pathname.length > 2 &&
+        !u.search &&
+        !u.hash &&
+        !/recherche|search/i.test(u.pathname) &&
+        (o.location === 'local' ? o.store.trim().length > 0 : o.store === '')
+      )
+    } catch {
+      return false
+    }
+  })
+export type Offer = z.infer<typeof offerSchema>
 const ing = z.strictObject({
   equivalences: z
     .array(equivalence)
@@ -94,9 +139,15 @@ const ing = z.strictObject({
     .max(120)
     .optional()
     .transform((x) => aisles.find((a) => a === x) ?? 'Autres'),
-  price: z
-    .strictObject({ amount: decimal, qty: positive, unit: z.enum(units).exclude([taste]) })
-    .nullable(),
+  price: tariff.nullable(),
+  lastPrice: z
+    .strictObject({
+      batch: uid,
+      rev: z.int().positive(),
+      previous: tariff.nullable(),
+      offer: offerSchema,
+    })
+    .optional(),
 })
 const recipe = z.strictObject({
   ...named,

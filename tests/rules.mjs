@@ -170,3 +170,52 @@ test('menu ancien et quarante descriptions destinées aux invités', async () =>
   dishes[39].description = 'x'.repeat(181)
   await assertFails(setDoc(ref, { ...menu, dishes }))
 })
+
+test('provenance des prix, contrôle des URL, montants et traces', async () => {
+  const offer = {
+    ingredient: 'Poires',
+    product: 'Poires',
+    retailer: 'Carrefour',
+    amount: '2,40',
+    qty: '400',
+    unit: 'g',
+    currency: 'EUR',
+    date: '2026-01-01',
+    location: 'national',
+    store: '',
+    source: 'https://www.carrefour.fr/test-fictif',
+    kind: 'standard',
+    verified: true,
+  }
+  const log = { batch: 'lot', rev: 1, previous: null, offer }
+  const write = (lastPrice) =>
+    setDoc(doc(owner, path), {
+      ...ingredient,
+      lastPrice: {
+        ...lastPrice,
+        previous: lastPrice.previous ?? { amount: '5', unit: 'g', qty: '500' },
+      },
+      price: { amount: '7', unit: 'g', qty: '500' },
+      equivalences: [
+        'pièce',
+        'sachet',
+        'boîte',
+        'botte',
+        'gousse',
+        'tranche',
+        'cuillère à café',
+        'cuillère à soupe',
+        'pincée',
+      ].map((unit) => ({ unit, target: 'g', qty: '5' })),
+    })
+  await assertSucceeds(write(log))
+  for (const fields of [
+    { verified: false },
+    { amount: '0' },
+    { source: 'javascript:alert(1)' },
+    { kind: 'promo' },
+    { extra: 'secret' },
+  ])
+    await assertFails(write({ ...log, offer: { ...offer, ...fields } }))
+  await assertFails(write({ ...log, previous: { qty: '0', unit: 'g', amount: '0' } }))
+})

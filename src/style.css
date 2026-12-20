@@ -1107,3 +1107,14 @@ h3 a {
     justify-content: start;
   }
 }
+
+dialog > .stack > .between:first-child {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+dialog > .stack > .between:first-child h2 {
+  align-self: center;
+}
+dialog .panel.stack.tight {
+  gap: 8px;
+}

@@ -11,18 +11,42 @@ service cloud.firestore {
   function integer(v,n){return v is int && v>=n && v<=9999;}
   function number(v){return v is string && v.matches('^[0-9]{1,9}([,.][0-9]{1,6})?$');}
   function aisle(a){return a in ['Fruits et légumes','Boucherie','Poissonnerie','Crèmerie et œufs','Boulangerie','Épicerie','Surgelés','Boissons','Autres'];}
-  function unit(u){return u in ['mg','g','kg','ml','cl','l','pièce','sachet','boîte','botte','gousse','tranche','cuillère à café','cuillère à soupe','pincée'];}
+  function unit(u){return u.matches('^(mg|g|kg|ml|cl|l|pièce|sachet|boîte|botte|gousse|tranche|cuillère à café|cuillère à soupe|pincée)$');}
   function fields(d,keys){return d.keys().hasOnly(['kind','id','schema','created','modified','rev','name','archived'].concat(keys));}
   function price(p){return p==null || (p is map && p.keys().hasOnly(['qty','amount','unit']) && number(p.qty) && p.qty.matches('.*[1-9].*') && number(p.amount) && unit(p.unit));}
-  function equivalence(a,i){
-   return a.size()<=i || (a[i] is map && a[i].keys().hasOnly(['unit','qty','target'])
-    && a[i].unit in ['pièce','sachet','boîte','botte','gousse','tranche','cuillère à café','cuillère à soupe','pincée']
-    && a[i].target in ['g','ml'] && number(a[i].qty) && a[i].qty.matches('.*[1-9].*'));
+  function equivalence(e){
+   return e.keys().hasOnly(['unit','qty','target']) && e.unit.matches('^(pièce|sachet|boîte|botte|gousse|tranche|cuillère à café|cuillère à soupe|pincée)$')
+    && e.target in ['g','ml'] && e.qty.matches('^[0-9]{1,9}([,.][0-9]{1,6})?$') && e.qty.matches('.*[1-9].*');
   }
   function equivalents(a){
-   return a is list && a.size()<=9 && equivalence(a,0) && equivalence(a,1) && equivalence(a,2) && equivalence(a,3) && equivalence(a,4) && equivalence(a,5) && equivalence(a,6) && equivalence(a,7) && equivalence(a,8);
+   let n=a.size();
+   return a is list && n<=9
+    && (n<=0 || equivalence(a[0]))
+    && (n<=1 || equivalence(a[1]))
+    && (n<=2 || equivalence(a[2]))
+    && (n<=3 || equivalence(a[3]))
+    && (n<=4 || equivalence(a[4]))
+    && (n<=5 || equivalence(a[5]))
+    && (n<=6 || equivalence(a[6]))
+    && (n<=7 || equivalence(a[7]))
+    && (n<=8 || equivalence(a[8]));
   }
-  function ingredient(d){return fields(d,['aisle','price','equivalences']) && aisle(d.aisle) && price(d.price) && equivalents(d.get('equivalences',[]));}
+  function offer(o){
+   return o is map && o.keys().hasOnly(['ingredient','product','retailer','qty','unit','amount','currency','date','store','location','source','kind','verified'])
+    && o.ingredient.matches('(?s)^.{1,120}$') && o.product.matches('(?s)^.{1,180}$')
+    && o.retailer in ['Intermarché','Carrefour','E.Leclerc','Auchan','Coopérative U']
+    && o.unit in ['g','kg','ml','cl','l','pièce'] && o.currency=='EUR' && o.verified==true
+    && number(o.qty) && o.qty.matches('.*[1-9].*') && number(o.amount) && o.amount.matches('.*[1-9].*')
+    && o.kind in ['standard','économique','distributeur'] && str(o.store,120)
+    && (o.location=='local' ? o.store.size()>0 : (o.location in ['national','non localisé'] && o.store==''))
+    && o.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+    && str(o.source,500) && o.source.matches('^https://(www[.])?(intermarche[.]com|carrefour[.]fr|e[.]leclerc|auchan[.]fr|coursesu[.]com)/[^?#]{2,}$');
+  }
+  function lastPrice(log){
+   return log is map && log.keys().hasOnly(['batch','rev','previous','offer'])
+    && ident(log.batch) && log.rev is int && log.rev>0 && price(log.previous) && offer(log.offer);
+  }
+  function ingredient(d){return fields(d,['aisle','price','equivalences','lastPrice']) && (!('lastPrice' in d) || lastPrice(d.lastPrice)) && aisle(d.aisle) && price(d.price) && equivalents(d.get('equivalences',[]));}
   function recipe(d){return fields(d,['servings','category','profiles','prep','cook','parts','steps','notes']) && integer(d.servings,1)
    && d.category in ['Apéritif','Entrée','Plat','Accompagnement','Fromage','Dessert','Boisson','Autre']
    && d.profiles is list && d.profiles.size()>=1 && d.profiles.size()<=2 && d.profiles.hasOnly(['Viande','Poisson','Végé','Non précisé'])

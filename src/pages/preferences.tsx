@@ -1,3 +1,4 @@
+import { PriceSetting } from '../components/Prices'
 import { useState, type ChangeEvent } from 'react'
 import { Download, Upload, Trash2, LogOut, ChefHat } from 'lucide-react'
 import { all, canonical, empty, parseBackup, serialize, restored, type Book } from '../domain/model'
@@ -162,7 +163,8 @@ export function Preferences() {
           </div>
         </Modal>
       )}
-      <p className="meta">Toque Toque · Version 1.0</p>
+      <PriceSetting />
+      <p className="meta">Toque Toque · Version 1.1.0</p>
     </>
   )
 }

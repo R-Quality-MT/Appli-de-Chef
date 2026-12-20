@@ -1,3 +1,4 @@
+import { Prices } from '../components/Prices'
 import { RecipeList } from './shopping'
 import { Sections } from '../components/Sections'
 import { useState, type FormEvent } from 'react'
@@ -83,7 +84,7 @@ function IngredientModal({
   const modifying = book.ingredients.find((x) => x.id === initial.id)
   const [started] = useState(modifying)
   const matches = book.ingredients.filter(
-    (x) => x.id !== d.id && norm(d.name) && norm(x.name).includes(norm(d.name)),
+    (x) => x.id !== d.id && norm(d.name) && (' ' + norm(x.name)).includes(' ' + norm(d.name)),
   )
   const exists = matches.find((x) => norm(x.name) === norm(d.name))
   const dirty =
@@ -303,6 +304,7 @@ export function Ingredients() {
   return (
     <>
       <Title title="Ingrédients">
+        <Prices edit={edit} />
         <button className="primary" disabled={blocked} onClick={() => edit(freshIngredient())}>
           <Plus />
           Nouvel ingrédient

@@ -259,3 +259,126 @@ test('équivalences propres au produit, référence directe, volume et arrondi f
   j.equivalences = [{ unit: 'pièce', qty: '0', target: 'g' }]
   expect(() => validate(b)).toThrow()
 })
+
+import {
+  analyze,
+  applyPrices,
+  undoPrices,
+  compare,
+  indexOffers,
+  type Result,
+} from '../src/domain/prices'
+import { readOffers } from '../src/domain/provider'
+import type { Offer, Ingredient } from '../src/domain/model'
+const simulated: Offer = {
+  ingredient: 'Volaille',
+  product: 'Volaille Carrefour',
+  retailer: 'Carrefour',
+  amount: '2,40',
+  qty: '400',
+  unit: 'g',
+  currency: 'EUR',
+  date: new Date().toISOString().slice(0, 10),
+  location: 'national',
+  store: '',
+  source: 'https://www.carrefour.fr/test-fictif',
+  kind: 'standard',
+  verified: true,
+}
+const review = (i: Ingredient, ...rows: unknown[]) =>
+  compare(i, indexOffers(rows), '', new AbortController().signal)
+test('prix simulés, quantité comparable, prix manquant, nul et à la pièce', async () => {
+  const i = examples().ingredients[0]
+  i.price = { qty: '250', unit: 'g', amount: '1,40' }
+  const r = await review(i, simulated, simulated)
+  expect(r.proposal?.price).toEqual({ qty: '250', unit: 'g', amount: '1.5' })
+  expect(r.proposal?.rate).toEqual('6,00 € / kg')
+  expect(r.proposal?.warning).toBe('')
+  i.price.amount = '0'
+  expect((await review(i, simulated)).proposal?.warning).toContain('nul')
+  i.price.amount = '1'
+  expect((await review(i, simulated)).proposal?.warning).toContain('30')
+  i.price.amount = '1.5'
+  expect((await review(i, simulated)).proposal?.unchanged).toBe(true)
+  i.price = null
+  expect((await review(i, simulated)).proposal?.price).toEqual({ qty: '1', unit: 'kg', amount: '6' })
+  expect((await review(i, { ...simulated, qty: '30', unit: 'cl' })).proposal?.price).toEqual({
+    qty: '1',
+    unit: 'l',
+    amount: '8',
+  })
+  const pieces = { ...simulated, qty: '2', unit: 'pièce' }
+  expect((await review(i, pieces)).proposal?.price).toEqual({ qty: '1', unit: 'pièce', amount: '1.2' })
+  i.price = { unit: 'pièce', qty: '1', amount: '2' }
+  expect((await review(i, simulated)).proposal).toBeUndefined()
+})
+test('un relevé invérifiable ou contradictoire ne donne jamais de tarif', async () => {
+  const i = examples().ingredients[0]
+  for (const patch of [
+    { date: '2001-01-01' },
+    { date: '2999-01-01' },
+    { product: 'Volaille bio' },
+    { product: 'Bouillon de volaille' },
+    { verified: false },
+    { kind: 'promotion' },
+    { source: '' },
+    { source: 'https://www.carrefour.fr.example.org/test' },
+    { source: 'javascript:alert(1)' },
+    { kind: 'premium' },
+    { amount: '0' },
+    { unit: 'ml' },
+    { currency: 'USD' },
+    { location: 'local', store: 'Paris' },
+  ])
+    expect((await review(i, { ...simulated, ...patch })).proposal).toBeUndefined()
+  expect((await review(i, simulated, { ...simulated, amount: '3' })).proposal).toBeUndefined()
+  expect((await review(i)).reason).toBe('Introuvable')
+  await expect(readOffers(undefined, new AbortController().signal)).rejects.toThrow('Aucun fournisseur')
+})
+test('sélection locale simulée limitée aux produits candidats', async () => {
+  const i = examples().ingredients[0],
+    signal = new AbortController().signal
+  const other = { ...simulated, product: 'Carrefour Volaille', source: simulated.source + '-2' }
+  const data = indexOffers([simulated, other])
+  expect((await compare(i, data, '', signal)).offer).toBeUndefined()
+  expect((await compare(i, data, '', signal, async () => 42)).offer).toBeUndefined()
+  expect((await compare(i, data, '', signal, async () => 1)).offer).toEqual(other)
+  expect(
+    (
+      await compare(i, data, '', signal, async () => {
+        throw Error('quota')
+      })
+    ).offer,
+  ).toBeUndefined()
+})
+test('arrêt partiel, reprise, prix concurrent et annulation sans écraser un changement récent', async () => {
+  const b = examples(),
+    original = serialize(b),
+    ctrl = new AbortController(),
+    rows: Result[] = []
+  const catalog = indexOffers([simulated])
+  await analyze(b.ingredients, catalog, '', ctrl.signal, (r) => {
+    rows.push(r)
+    ctrl.abort()
+  })
+  expect(rows).toHaveLength(1)
+  await analyze(b.ingredients.slice(1), catalog, '', new AbortController().signal, (r) => rows.push(r))
+  expect(rows).toHaveLength(b.ingredients.length)
+  expect(parseBackup(original)).toEqual(b)
+  const changed = structuredClone(b)
+  changed.ingredients[0].price!.qty = '500'
+  expect(applyPrices(changed, [rows[0]]).skipped).toEqual(['Volaille'])
+  changed.ingredients[0].price = { ...b.ingredients[0].price!, amount: '17' }
+  expect(applyPrices(changed, [rows[0]]).saved).toHaveLength(0)
+  const source = generate(b.menus[0], b, 'new').book
+  source.items[0].checked = true
+  const { next, saved } = applyPrices(source, [rows[0]])
+  expect(saved).toHaveLength(1)
+  expect(next.items).toEqual(source.items)
+  expect(next.ingredients[0].price!.amount).toBe('6')
+  const batch = next.ingredients[0].lastPrice!.batch
+  const restored = undoPrices(parseBackup(serialize(next)), batch)
+  expect(restored.next.ingredients[0].price).toEqual(b.ingredients[0].price)
+  next.ingredients[0].rev++
+  expect(undoPrices(next, batch).skipped).toEqual(['Volaille'])
+})
