@@ -56,15 +56,37 @@ export function amount(value: F, unit: Unit) {
 export function quantity(i: Item) {
   return i.manual ? i.text : amount(new F(i.qty), i.unit)
 }
+// Ne convertir que pour le coût. La clé de courses reste celle de l’unité de cuisine.
+export function quote(ingredient: Ingredient, qty: F, unit: Unit) {
+  const { price, equivalences = [] } = ingredient
+  const ref = price && measure(price.qty, price.unit)
+  const eq = equivalences.find((e) => e.unit === unit)
+  const equivalent = eq ? { qty: qty.mul(num(eq.qty)), unit: eq.target } : null
+  if (!price || !ref || unit === taste) return { cost: null, equivalent, used: null }
+  if (ref.unit === unit) return { cost: qty.mul(num(price.amount)).div(ref.qty), equivalent, used: null }
+  const inverse = equivalences.find((e) => e.unit === ref.unit)
+  const left = equivalent ?? { qty, unit }
+  const right = inverse ? { qty: ref.qty.mul(num(inverse.qty)), unit: inverse.target } : ref
+  if (left.unit !== right.unit) return { cost: null, equivalent, used: null }
+  return {
+    cost: left.qty.mul(num(price.amount)).div(right.qty),
+    equivalent,
+    used: [eq ?? null, inverse ?? null],
+  }
+}
 export function adjust(r: Recipe, servings: number, ings: Ingredient[]) {
   return r.parts.map((p) => {
     const ingredient = ings.find((x) => x.id === p.ingredient)!
     const m = measure(p.qty, p.unit),
       qty = m.qty.mul(servings).div(r.servings)
-    const price = ingredient.price,
-      ref = price && measure(price.qty, price.unit)
-    const cost = price && ref && ref.unit === m.unit ? qty.mul(num(price.amount)).div(ref.qty) : null
-    return { ingredient, unit: m.unit, qty, cost, key: ingredient.id + '-' + units.indexOf(m.unit) }
+    const pricing = quote(ingredient, qty, m.unit)
+    return {
+      ingredient,
+      unit: m.unit,
+      qty,
+      ...pricing,
+      key: ingredient.id + '-' + units.indexOf(m.unit),
+    }
   })
 }
 export function estimate(lines: { cost: F | null }[]) {
@@ -181,6 +203,7 @@ export function snapshot(m: Source, b: Book, old?: List) {
           p.ingredient.aisle,
           p.qty.toFraction(),
           p.ingredient.price,
+          ...(p.used ? [p.used] : []),
         ]),
       ]),
     ]),

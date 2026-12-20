@@ -14,7 +14,15 @@ service cloud.firestore {
   function unit(u){return u in ['mg','g','kg','ml','cl','l','pièce','sachet','boîte','botte','gousse','tranche','cuillère à café','cuillère à soupe','pincée'];}
   function fields(d,keys){return d.keys().hasOnly(['kind','id','schema','created','modified','rev','name','archived'].concat(keys));}
   function price(p){return p==null || (p is map && p.keys().hasOnly(['qty','amount','unit']) && number(p.qty) && p.qty.matches('.*[1-9].*') && number(p.amount) && unit(p.unit));}
-  function ingredient(d){return fields(d,['aisle','price']) && aisle(d.aisle) && price(d.price);}
+  function equivalence(a,i){
+   return a.size()<=i || (a[i] is map && a[i].keys().hasOnly(['unit','qty','target'])
+    && a[i].unit in ['pièce','sachet','boîte','botte','gousse','tranche','cuillère à café','cuillère à soupe','pincée']
+    && a[i].target in ['g','ml'] && number(a[i].qty) && a[i].qty.matches('.*[1-9].*'));
+  }
+  function equivalents(a){
+   return a is list && a.size()<=9 && equivalence(a,0) && equivalence(a,1) && equivalence(a,2) && equivalence(a,3) && equivalence(a,4) && equivalence(a,5) && equivalence(a,6) && equivalence(a,7) && equivalence(a,8);
+  }
+  function ingredient(d){return fields(d,['aisle','price','equivalences']) && aisle(d.aisle) && price(d.price) && equivalents(d.get('equivalences',[]));}
   function recipe(d){return fields(d,['servings','category','profiles','prep','cook','parts','steps','notes']) && integer(d.servings,1)
    && d.category in ['Apéritif','Entrée','Plat','Accompagnement','Fromage','Dessert','Boisson','Autre']
    && d.profiles is list && d.profiles.size()>=1 && d.profiles.size()<=2 && d.profiles.hasOnly(['Viande','Poisson','Végé','Non précisé'])

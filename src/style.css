@@ -1082,3 +1082,28 @@ h3 a {
   border-top: 1px solid var(--line);
   padding-top: 6px;
 }
+.equiv {
+  display: grid;
+  grid-template-columns: 2fr 1fr 85px 44px;
+  gap: 8px;
+  align-items: end;
+}
+.equiv select,
+.equiv input {
+  padding-inline: 7px;
+}
+.linePrice {
+  grid-column: 1/-1;
+  gap: 5px;
+}
+@media (max-width: 540px) {
+  .equiv {
+    grid-template-columns: 1fr 85px 44px;
+  }
+  .equiv label:first-child {
+    grid-column: 1/-1;
+  }
+  .linePrice {
+    justify-content: start;
+  }
+}

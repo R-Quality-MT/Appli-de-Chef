@@ -132,3 +132,13 @@ test('compatibilité des sources et verrou de version sur une transaction V1', a
   assert.equal((await getDoc(ref)).data().recipeSource.portions, 5)
   await assertFails(deleteDoc(state))
 })
+
+test('équivalences facultatives et positives', async () => {
+  const write = (equivalences) => setDoc(doc(owner, path), { ...ingredient, equivalences })
+  const row = { unit: 'gousse', target: 'g', qty: '5,5' }
+  await assertSucceeds(write([row]))
+  for (const fields of [{ unit: 'l' }, { target: 'kg' }, { qty: '0,0' }, { qty: -1 }, { secret: 1 }]) {
+    await assertFails(write([row, { ...row, ...fields }]))
+  }
+  await assertFails(write(Array(10).fill(row)))
+})

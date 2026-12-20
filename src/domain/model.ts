@@ -64,7 +64,29 @@ const uid = z.string().regex(/^[a-zA-Z0-9-]{1,64}$/)
 const name = z.string().trim().min(1).max(120)
 const meta = { id: uid, schema: z.literal(1), rev: z.int().positive(), created: date, modified: date }
 const named = { ...meta, name, archived: z.boolean() }
+export const kitchenUnits = [
+  'pièce',
+  'sachet',
+  'boîte',
+  'botte',
+  'gousse',
+  'tranche',
+  'cuillère à café',
+  'cuillère à soupe',
+  'pincée',
+] as const
+const equivalence = z.strictObject({
+  unit: z.enum(kitchenUnits),
+  qty: positive,
+  target: z.enum(['g', 'ml']),
+})
+export type Equivalence = z.infer<typeof equivalence>
 const ing = z.strictObject({
+  equivalences: z
+    .array(equivalence)
+    .max(kitchenUnits.length)
+    .refine((a) => unique(a.map((e) => e.unit)))
+    .optional(),
   ...named,
   kind: z.literal('ingredient'),
   aisle: z

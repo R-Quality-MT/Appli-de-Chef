@@ -214,3 +214,48 @@ test('lecture V1, liste de recette indépendante du menu homonyme et détachemen
   expect(detached.items[0].checked).toBe(true)
   expect(detached.ingredients.some((i) => i.price === null)).toBe(true)
 })
+
+test('équivalences propres au produit, référence directe, volume et arrondi final', () => {
+  const b = examples(),
+    i = b.ingredients[0],
+    r = b.recipes[0]
+  i.price = { qty: '1', amount: '8', unit: 'kg' }
+  r.parts = [{ ingredient: i.id, qty: '3', unit: 'gousse' }]
+  const cost = (n = 2) => estimate(adjust(r, n, b.ingredients))
+  expect(cost().partial).toBe(true)
+  i.equivalences = [{ unit: 'gousse', qty: '5,0', target: 'g' }]
+  expect(cost().total.equals('0.12')).toBe(true)
+  expect(cost(4).total.equals('0.24')).toBe(true)
+  r.parts.push({ ingredient: i.id, qty: '15', unit: 'g' })
+  const { book, list } = generate(b.menus[0], b, 'new')
+  expect(book.items.filter((x) => x.key.startsWith(i.id))).toHaveLength(2)
+  book.items.forEach((x) => (x.checked = true))
+  i.equivalences[0].qty = '6'
+  const snap = snapshot(b.menus[0], book, list)
+  expect(snap.changed).toHaveLength(1)
+  expect(snap.changed[0].to.checked).toBe(true)
+  expect(snap.changed[0].to.unit).toBe('gousse')
+  expect(snap.list.fingerprint).not.toBe(list.fingerprint)
+  i.price = { qty: '1', amount: '2', unit: 'kg' }
+  r.parts = [{ ingredient: i.id, qty: '2', unit: 'cuillère à soupe' }]
+  i.equivalences = [{ unit: 'cuillère à soupe', qty: '12', target: 'g' }]
+  expect(cost().total.equals('0.048')).toBe(true)
+  expect(cost().text()).toBe('0,05 €')
+  const j = b.ingredients[1]
+  j.price = i.price
+  j.equivalences = [{ unit: 'cuillère à soupe', qty: '10', target: 'g' }]
+  r.parts.push({ ...r.parts[0], ingredient: j.id })
+  expect(cost().total.equals('0.088')).toBe(true)
+  j.price = { qty: '1', amount: '2', unit: 'l' }
+  expect(cost().partial).toBe(true)
+  j.equivalences[0].target = 'ml'
+  expect(cost().total.equals('0.088')).toBe(true)
+  j.price = { qty: '1', amount: '0', unit: 'cuillère à soupe' }
+  expect(cost().partial).toBe(false)
+  expect(cost().total.equals('0.048')).toBe(true)
+  validate(b)
+  j.equivalences.push(j.equivalences[0])
+  expect(() => validate(b)).toThrow()
+  j.equivalences = [{ unit: 'pièce', qty: '0', target: 'g' }]
+  expect(() => validate(b)).toThrow()
+})
