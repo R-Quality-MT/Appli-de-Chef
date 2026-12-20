@@ -2,7 +2,13 @@
 
 Préparez vos menus sur PC, ajustez le budget à vos convives et retrouvez vos courses sur Android, même sans réseau dans le magasin.
 
-**[Télécharger les sources de la V1 (ZIP)](https://github.com/R-Quality-MT/Appli-de-Chef/archive/refs/tags/v1.0.0.zip)** · [Déploiement Firebase](DEPLOIEMENT.md) · [Fonctionnement](docs/FONCTIONNEMENT.md) · [Rapport de tests](docs/VERIFICATION.md)
+## Essayer la version 1.1.0
+
+**[Tester develop avec Cloud Shell](docs/CLOUD_SHELL.md)** · [Grille et captures](docs/VALIDATION.md) · [Menu PDF fictif](docs/apercus/menu-exemple.pdf)
+
+La démo permet de parcourir les ingrédients par rayon et les recettes par type, de préparer une liste pour une seule recette et de chiffrer ses unités de cuisine. Les menus proposent un aperçu A4 pour les invités. L’[aide aux prix](docs/PRIX.md) fonctionne avec des relevés autorisés. Aucun fournisseur de prix n’est connecté par défaut.
+
+**[Télécharger develop (ZIP)](https://github.com/R-Quality-MT/Appli-de-Chef/archive/refs/heads/develop.zip)** · [Sources V1.0.0](https://github.com/R-Quality-MT/Appli-de-Chef/archive/refs/tags/v1.0.0.zip) · [Déploiement Firebase](DEPLOIEMENT.md) · [Fonctionnement](docs/FONCTIONNEMENT.md) · [Rapport de tests](docs/VERIFICATION.md)
 
 ![Accueil de Toque Toque avec accès aux menus, aux recettes et aux courses](docs/apercus/accueil.png)
 
@@ -23,7 +29,7 @@ Installez **Node.js 24 LTS** (24.12 ou version 24 plus récente) avec npm. Extra
 Pour récupérer le projet avec Git, vous pouvez aussi utiliser ces commandes.
 
 ```powershell
-git clone https://github.com/R-Quality-MT/Appli-de-Chef.git
+git clone --branch develop https://github.com/R-Quality-MT/Appli-de-Chef.git
 Set-Location Appli-de-Chef
 ```
 
@@ -92,4 +98,4 @@ Le point d’entrée est [src/main.tsx](src/main.tsx). Les fichiers [firebase.js
 
 Suivez [le guide Windows](DEPLOIEMENT.md) pour configurer Firebase, activer votre compte et installer la PWA. La configuration locale se crée à partir de [.env.example](.env.example). Conservez `.env.local`, vos exports et toute clé privée hors du dépôt. La publication sur GitHub ne déploie pas l’application sur Firebase.
 
-Consultez le [journal des versions](CHANGELOG.md) et les [limites de la V1](docs/FONCTIONNEMENT.md) avant une mise à jour.
+Consultez le [journal des versions](CHANGELOG.md) et les [limites du carnet](docs/FONCTIONNEMENT.md) avant une mise à jour.
